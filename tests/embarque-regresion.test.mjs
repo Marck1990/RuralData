@@ -45,7 +45,7 @@ test('tratamiento posterior refresca contadores y bloquea alta manual, importaci
  e.elemento('identificadorAnimalLoteEmbarque','1111');e.c.agregarAnimalAlLoteEmbarque();assert.equal(e.c.obtenerAnimalesLotesEmbarque().length,0);
  const registrados=e.c.obtenerAnimales();registrados[0].codigoRFID='858000000001111';e.c.guardarAnimales(registrados);
  e.c.procesarContenidoTxtLoteEmbarque('858000000001111');assert.equal(e.c.obtenerAnimalesLotesEmbarque().length,0);
- const a=e.c.obtenerAnimales()[0];e.c.guardarAnimalesLotesEmbarque([{id:'historico',loteId:'lote',animalId:a.id,estado:'apto'}]);let descargas=0;e.c.descargarArchivoTextoLoteEmbarque=()=>descargas++;e.c.exportarTxtLoteEmbarque();assert.equal(descargas,0);
+ const a=e.c.obtenerAnimales()[0];e.c.guardarAnimalesLotesEmbarque([{id:'historico',loteId:'lote',animalId:a.id,estado:'apto'}]);let descargas=0;e.c.descargarArchivoTextoLoteEmbarque=()=>descargas++;await e.c.exportarTxtLoteEmbarque();assert.equal(descargas,0);
  assert.match(e.c.revisarListaTxt([{animalId:a.id,caravanaOchoDigitos:'00001111'}])[0].motivo,/Carencia/);
 });
 test('carencia incompleta o fecha inválida nunca libera; frontera de liberación se recalcula',async()=>{
@@ -156,12 +156,14 @@ test('una lectura abreviada y un código de exportación compartidos no identifi
   e.c.agregarAnimalAlLoteEmbarque();
  }
  assert.equal(e.c.obtenerAnimalesLotesEmbarque().length, 2);
- const resultado = e.elemento('resultadoLecturaLoteEmbarque');
+ const resultado = e.elemento('estadoExportacionLoteEmbarque');
  let descargas = 0;
  e.c.descargarArchivoTextoLoteEmbarque = () => descargas++;
- e.c.exportarTxtLoteEmbarque();
+ await e.c.exportarTxtLoteEmbarque();
  assert.equal(descargas, 0);
- assert.match(resultado.innerHTML, /ocho dígitos ambiguas/);
+ assert.match(resultado.textContent, /TXT bloqueado/);
+ assert.equal(e.c.obtenerResumenLoteEmbarque('lote').noAptos, 2);
+ for (const integrante of e.c.obtenerAnimalesDelLoteActivo()) assert.match(integrante.motivoBloqueo, /ocho dígitos es ambigua/);
 });
 
 test('sin verificación remota, Embarque, Lotes y TXT bloquean aun con historial vacío', () => {

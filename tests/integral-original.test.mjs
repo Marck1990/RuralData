@@ -79,7 +79,7 @@ test('texto de sanidad, reproducción y TXT no se interpreta como HTML ejecutabl
   assert.equal(JSON.parse(decodificado),"id');alert(1);//");
 });
 
-test('lote revalida tratamiento posterior, evita duplicados y conserva la lectura original',()=>{
+test('lote revalida tratamiento posterior, evita duplicados y conserva la lectura original',async()=>{
   const {c,elemento}=entorno(['lotes-embarque']);animal(c);
   elemento('nombreLoteEmbarque','Lote QA');elemento('fechaLoteEmbarque',fechaHoy());elemento('guiaLoteEmbarque','123');
   c.crearLoteEmbarque();elemento('identificadorAnimalLoteEmbarque','91000001');c.agregarAnimalAlLoteEmbarque();
@@ -88,7 +88,7 @@ test('lote revalida tratamiento posterior, evita duplicados y conserva la lectur
   tratamiento(c,'animal-a','2099-12-31');
   assert.equal(c.obtenerAnimalesDelLoteActivo()[0].estado,'no_apto');
   assert.equal(c.obtenerResumenLoteEmbarque(c.obtenerLotesEmbarque()[0].id).aptos,0);
-  let descargas=0;c.descargarArchivoTextoLoteEmbarque=()=>descargas++;c.exportarTxtLoteEmbarque();assert.equal(descargas,0);
+  let descargas=0;c.descargarArchivoTextoLoteEmbarque=()=>descargas++;await c.exportarTxtLoteEmbarque();assert.equal(descargas,0);
   assert.equal(JSON.stringify(c.obtenerAnimalesLotesEmbarque()),lectura,'Reescribió lectura histórica');
   c.cerrarLoteEmbarqueActivo();assert.equal(c.obtenerLotesEmbarque()[0].estado,'cerrado');
   animal(c,'animal-b','91000002');elemento('identificadorAnimalLoteEmbarque','91000002');c.agregarAnimalAlLoteEmbarque();assert.equal(c.obtenerAnimalesLotesEmbarque().length,1);

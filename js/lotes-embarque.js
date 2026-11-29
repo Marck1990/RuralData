@@ -3,6 +3,7 @@
 // controlar aptitud por carencia y exportar TXT preventivo.
 
 let loteEmbarqueActivoId = null;
+let verificandoExportacionLote = false;
 
 document.addEventListener("DOMContentLoaded", function () {
     inicializarLotesEmbarque();
@@ -178,7 +179,7 @@ function mostrarLotesEmbarque() {
             </p>
 
             <small class="text-muted">
-              Total: ${resumen.total} · Aptos: ${resumen.aptos} · No aptos: ${resumen.noAptos}
+              Total: ${resumen.total} · Aptos: ${resumen.aptos} · Bloqueados: ${resumen.noAptos}
             </small>
           </div>
 
@@ -307,7 +308,7 @@ function agregarAnimalAlLoteEmbarque() {
     guardarAnimalesLotesEmbarque(animalesLote);
 
     mostrarResultadoLecturaLoteEmbarque(
-        "Animal apto agregado.",
+        "Animal agregado al lote.",
         nuevoRegistro.caravanaVisual || nuevoRegistro.codigoRFID || identificador,
         "success"
     );
@@ -343,12 +344,9 @@ function crearRegistroAnimalLoteEmbarque(lote, animal, ambiguo, bloqueos) {
 }
 
 // Muestra animales del lote activo.
-function mostrarAnimalesLoteEmbarque() {
+function mostrarAnimalesLoteEmbarque(mensajeExportacion = "") {
     const listaAptos = document.getElementById("listaAnimalesAptosLoteEmbarque");
     const listaNoAptos = document.getElementById("listaAnimalesNoAptosLoteEmbarque");
-
-    if (!listaAptos || !listaNoAptos) return;
-
     const animalesLote = obtenerAnimalesDelLoteActivo();
 
     let aptos = [];
@@ -366,8 +364,18 @@ function mostrarAnimalesLoteEmbarque() {
     actualizarTextoLoteEmbarque("totalAptosLoteEmbarque", aptos.length);
     actualizarTextoLoteEmbarque("totalNoAptosLoteEmbarque", noAptos.length);
 
-    listaAptos.innerHTML = crearHtmlAnimalesLoteEmbarque(aptos, true);
-    listaNoAptos.innerHTML = crearHtmlAnimalesLoteEmbarque(noAptos, false);
+    if (listaAptos) listaAptos.innerHTML = crearHtmlAnimalesLoteEmbarque(aptos, true);
+    if (listaNoAptos) listaNoAptos.innerHTML = crearHtmlAnimalesLoteEmbarque(noAptos, false);
+
+    const boton = document.getElementById("btnExportarTxtLoteEmbarque");
+    if (boton) boton.disabled = verificandoExportacionLote || !animalesLote.length || noAptos.length > 0;
+    const enlaces = document.getElementById("enlacesExportacionBloqueadaLote");
+    if (enlaces) enlaces.hidden = verificandoExportacionLote || !noAptos.length;
+    actualizarTextoLoteEmbarque("estadoExportacionLoteEmbarque", mensajeExportacion || (verificandoExportacionLote
+        ? "Verificando el lote con el servidor…"
+        : noAptos.length ? "TXT bloqueado. Revisá los motivos. Resolvelos o quitá los animales bloqueados del lote."
+        : animalesLote.length ? "Al exportar se volverá a verificar el lote completo."
+        : "Agregá animales para preparar el TXT del lote."));
 }
 
 // Crea HTML de animales del lote.
@@ -425,6 +433,7 @@ function crearHtmlAnimalesLoteEmbarque(animalesLote, esApto) {
         <button
   type="button"
   class="btn btn-outline-danger btn-sm"
+  aria-label="Quitar ${escaparHTMLLoteEmbarque(registro.caravanaVisual || registro.codigoRFID || "animal")} del lote"
   onclick="quitarAnimalDelLoteEmbarque('${registro.id}')"
 >
   <i class="bi bi-x-circle"></i>
@@ -459,53 +468,48 @@ function quitarAnimalDelLoteEmbarque(idRegistro) {
     mostrarPanelLoteEmbarqueActivo();
 }
 
-// Exporta TXT solo con animales aptos.
-function exportarTxtLoteEmbarque() {
+// Exporta el lote completo después de verificarlo con el servidor.
+async function exportarTxtLoteEmbarque() {
+    if (verificandoExportacionLote) return;
     const lote = obtenerLoteEmbarquePorId(loteEmbarqueActivoId);
-
     if (!lote) return;
 
-    const animalesLote = obtenerAnimalesDelLoteActivo();
-    const aptos = animalesLote.filter(registro => registro.estado === "apto");
-    const cantidadesPorCaravana = new Map();
-    for (const animal of obtenerAnimales()) {
-        const caravana = obtenerCaravanaParaTxtLote(animal);
-        cantidadesPorCaravana.set(caravana, (cantidadesPorCaravana.get(caravana) || 0) + 1);
-    }
-    const exportables = aptos.filter(registro => {
-        const caravana = obtenerCaravanaParaTxtLote(registro);
-        return caravana && cantidadesPorCaravana.get(caravana) === 1;
-    });
-    const omitidos = aptos.length - exportables.length;
-    const motivoOmitidos = "Hay caravanas TXT de ocho dígitos ambiguas o inválidas.";
-
-    if (exportables.length === 0) {
-        mostrarResultadoLecturaLoteEmbarque(
-            "No hay animales aptos para exportar.",
-            omitidos ? motivoOmitidos : "El TXT preventivo se genera solo con animales aptos.",
-            "warning"
-        );
+    const lecturas = obtenerLecturasLote(lote.id);
+    const integrantes = revisarIntegrantesLote(lecturas);
+    if (!integrantes.length || integrantes.some(registro => registro.estado !== "apto")) {
+        mostrarLotesEmbarque();
+        mostrarAnimalesLoteEmbarque();
         return;
     }
 
-    const numeroGuia = lote.numeroGuia && lote.numeroGuia.trim() !== ""
-        ? lote.numeroGuia.trim()
-        : "SIN_GUIA";
+    verificandoExportacionLote = true;
+    let mensaje = "";
+    try {
+        mostrarAnimalesLoteEmbarque();
+        await window.RuralDataMvp.sincronizar();
+        if (loteEmbarqueActivoId !== lote.id) return;
+        const lecturasActuales = obtenerLecturasLote(lote.id);
+        const actual = revisarIntegrantesLote(lecturasActuales);
+        if (JSON.stringify(lote) !== JSON.stringify(obtenerLoteEmbarquePorId(lote.id)) ||
+            JSON.stringify(lecturas) !== JSON.stringify(lecturasActuales) || actual.some((registro, i) =>
+                registro.animalId !== integrantes[i].animalId || obtenerCaravanaParaTxtLote(registro) !== obtenerCaravanaParaTxtLote(integrantes[i]))) {
+            mensaje = "El lote cambió durante la verificación. Revisalo y volvé a exportar.";
+            return;
+        }
+        if (actual.some(registro => registro.estado !== "apto")) return;
 
-    let contenido = "";
-
-    for (const registro of exportables) {
-        contenido += crearLineaTxtLoteEmbarque(registro, numeroGuia) + "\n";
+        asegurarEscrituraLocalMvp();
+        const numeroGuia = lote.numeroGuia?.trim() || "SIN_GUIA";
+        const contenido = actual.map(registro => crearLineaTxtLoteEmbarque(registro, numeroGuia) + "\n").join("");
+        descargarArchivoTextoLoteEmbarque(crearNombreArchivoTxtLoteEmbarque(lote), contenido);
+        mensaje = `TXT generado con el lote completo. Animales exportados: ${actual.length}.`;
+    } catch {
+        mensaje = "No se pudo completar la exportación. Revisá la sincronización y volvé a intentarlo.";
+    } finally {
+        verificandoExportacionLote = false;
+        mostrarLotesEmbarque();
+        mostrarAnimalesLoteEmbarque(loteEmbarqueActivoId === lote.id ? mensaje : "");
     }
-
-    const nombreArchivo = crearNombreArchivoTxtLoteEmbarque(lote);
-    descargarArchivoTextoLoteEmbarque(nombreArchivo, contenido);
-
-    mostrarResultadoLecturaLoteEmbarque(
-        "TXT generado correctamente.",
-        "Se exportaron " + exportables.length + " animales aptos." + (omitidos ? " " + motivoOmitidos : ""),
-        omitidos ? "warning" : "success"
-    );
 }
 
 function obtenerCaravanaParaTxtLote(registro) {
@@ -657,7 +661,7 @@ function revalidarAnimalLoteEmbarque(registro, animales, bloqueos) {
             motivoBloqueo: candidatos.length ? MOTIVO_IDENTIDAD_SANITARIA : "Animal no registrado en RuralData."};
     }
     const carencia = bloqueos[animal.id];
-    return {...registro, caravanaVisual: animal.caravanaVisual || "", codigoRFID: animal.codigoRFID || "",
+    return {...registro, animalId: animal.id, caravanaVisual: animal.caravanaVisual || "", codigoRFID: animal.codigoRFID || "",
         estado: carencia ? "no_apto" : "apto",
         motivoBloqueo: carencia ? describirBloqueoLoteEmbarque(carencia) : ""};
 }
@@ -667,53 +671,52 @@ function describirBloqueoLoteEmbarque(carencia) {
         "Carencia sanitaria vigente hasta " + formatearFechaLoteEmbarque(carencia.fechaLiberacion);
 }
 
-// Obtiene animales del lote activo con aptitud vigente, también al exportar.
-function obtenerAnimalesDelLoteActivo() {
-    const animalesLote = obtenerAnimalesLotesEmbarque();
+function obtenerLecturasLote(idLote) {
+    return obtenerAnimalesLotesEmbarque().filter(registro => registro.loteId === idLote);
+}
+
+// Usa las mismas condiciones para las fichas, los contadores y la exportación.
+function revisarIntegrantesLote(lecturas) {
+    if (!lecturas.length) return [];
     const animales = obtenerAnimales();
     const bloqueos = obtenerBloqueosSanitariosMvp(animales);
-    const resultado = [];
-
-    for (let i = 0; i < animalesLote.length; i++) {
-        if (animalesLote[i].loteId === loteEmbarqueActivoId) {
-            resultado.push(revalidarAnimalLoteEmbarque(animalesLote[i], animales, bloqueos));
-        }
+    const confirmaciones = window.RuralDataMvp?.estadoIdentificaciones?.();
+    const cantidadesPorCaravana = new Map();
+    for (const animal of animales) {
+        const caravana = obtenerCaravanaParaTxtLote(animal);
+        cantidadesPorCaravana.set(caravana, (cantidadesPorCaravana.get(caravana) || 0) + 1);
     }
-
-    resultado.sort(function (a, b) {
+    const resultado = lecturas.map(registro => revalidarAnimalLoteEmbarque(registro, animales, bloqueos));
+    const cantidadesPorAnimal = new Map();
+    for (const { animalId } of resultado) {
+        cantidadesPorAnimal.set(animalId, (cantidadesPorAnimal.get(animalId) || 0) + 1);
+    }
+    for (const registro of resultado) {
+        if (confirmaciones?.conflictos?.has(registro.animalId)) {
+            registro.motivoBloqueo = "Identificación sin conciliar. Resolvé el conflicto del animal en sincronización.";
+        } else if (registro.estado === "apto") {
+            const caravana = obtenerCaravanaParaTxtLote(registro);
+            if (!confirmaciones) registro.motivoBloqueo = "No se pudo verificar la identificación. Recargá la página y sincronizá los datos.";
+            else if (confirmaciones.pendientes?.has(registro.animalId)) registro.motivoBloqueo = "Identificación pendiente de confirmación. Sincronizá los cambios de este animal.";
+            else if (cantidadesPorAnimal.get(registro.animalId) > 1) registro.motivoBloqueo = "Este animal figura más de una vez en el lote. Quitá la lectura repetida.";
+            else if (!caravana || cantidadesPorCaravana.get(caravana) !== 1) registro.motivoBloqueo = "La caravana TXT de ocho dígitos es ambigua o inválida. Revisá la identificación.";
+        }
+        if (registro.motivoBloqueo) registro.estado = "no_apto";
+    }
+    return resultado.sort(function (a, b) {
         return Number(a.ordenCarga || 0) - Number(b.ordenCarga || 0);
     });
+}
 
-    return resultado;
+function obtenerAnimalesDelLoteActivo() {
+    return revisarIntegrantesLote(obtenerLecturasLote(loteEmbarqueActivoId));
 }
 
 // Resumen por lote.
 function obtenerResumenLoteEmbarque(idLote) {
-    const animalesLote = obtenerAnimalesLotesEmbarque();
-    const animales = obtenerAnimales();
-    const bloqueos = obtenerBloqueosSanitariosMvp(animales);
-
-    let total = 0;
-    let aptos = 0;
-    let noAptos = 0;
-
-    for (let i = 0; i < animalesLote.length; i++) {
-        if (animalesLote[i].loteId !== idLote) continue;
-
-        total++;
-
-        if (revalidarAnimalLoteEmbarque(animalesLote[i], animales, bloqueos).estado === "apto") {
-            aptos++;
-        } else {
-            noAptos++;
-        }
-    }
-
-    return {
-        total: total,
-        aptos: aptos,
-        noAptos: noAptos
-    };
+    const integrantes = revisarIntegrantesLote(obtenerLecturasLote(idLote));
+    const aptos = integrantes.filter(registro => registro.estado === "apto").length;
+    return {total: integrantes.length, aptos, noAptos: integrantes.length - aptos};
 }
 
 // Siguiente orden de carga.
