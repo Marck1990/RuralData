@@ -36,8 +36,7 @@
           </h1>
 
           <p class="mb-0">
-            Armá una lista de animales aptos para futura exportación. RuralData
-            bloquea automáticamente los animales que estén en carencia sanitaria.
+            Prepará una lista de animales. Solo podés descargar el TXT cuando todos estén aptos.
           </p>
         </div>
       </div>
@@ -127,7 +126,7 @@
             />
 
             <small class="text-muted">
-              Si el animal está en carencia, RuralData no lo agregará a la lista.
+              Las lecturas bloqueadas quedan en la lista con el motivo.
             </small>
           </div>
 
@@ -137,31 +136,42 @@
 
         </form>
 
-        <div id="resultadoTxt" class="mt-3"></div>
+        <div id="resultadoTxt" class="mt-3" role="status"></div>
 
       </div>
     </section>
 
-    <section class="row g-3 mb-4">
+    <section class="row g-2 g-md-3 mb-4" aria-label="Resumen de la lista" aria-live="polite">
 
-      <div class="col-6">
+      <div class="col-4">
         <div class="app-rural-stat-card">
           <div class="app-rural-stat-icon">
-            <i class="bi bi-check-circle"></i>
+            <i class="bi bi-list-check" aria-hidden="true"></i>
           </div>
 
-          <p>Animales agregados</p>
+          <p>En lista</p>
           <strong id="totalAnimalesTxt">0</strong>
         </div>
       </div>
 
-      <div class="col-6">
-        <div class="app-rural-stat-card alerta">
+      <div class="col-4">
+        <div class="app-rural-stat-card">
           <div class="app-rural-stat-icon">
-            <i class="bi bi-shield-exclamation"></i>
+            <i class="bi bi-check-circle" aria-hidden="true"></i>
           </div>
 
-          <p>Bloqueados</p>
+          <p>Aptos</p>
+          <strong id="totalAptosTxt">0</strong>
+        </div>
+      </div>
+
+      <div class="col-4">
+        <div class="app-rural-stat-card alerta">
+          <div class="app-rural-stat-icon">
+            <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+          </div>
+
+          <p class="text-break">Bloqueados</p>
           <strong id="totalBloqueadosTxt">0</strong>
         </div>
       </div>
@@ -177,9 +187,6 @@
               Lista preventiva
             </h2>
 
-            <p class="text-muted mb-0">
-              Animales aptos agregados para futura exportación.
-            </p>
           </div>
 
           <button
@@ -208,6 +215,8 @@
           <strong>[|PREFIJO+CARAVANA|DDMMAAAA|HHMMSS|NRO_GUÍA|.|.|.|.|.|.|.|.|.|.|]</strong>
         </p>
 
+        <p id="estadoGeneracionTxt" class="mb-3" role="status">Agregá animales para preparar el TXT.</p>
+
         <textarea
           id="vistaPreviaTxt"
           class="form-control mb-3"
@@ -219,6 +228,8 @@
           type="button"
           id="btnDescargarTxt"
           class="btn btn-success btn-lg w-100"
+          aria-describedby="estadoGeneracionTxt"
+          disabled
         >
           Descargar TXT preventivo
         </button>

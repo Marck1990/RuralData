@@ -143,7 +143,9 @@ document.getElementById('iniciar').onclick=async()=>{
     await navegar('/pages/txt-snig.html');
     await w().RuralDataMvp.sincronizar();
     for(const car of ['91000001','91000002','91000002']){llenar('identificacionTxt',car);w().agregarAnimalAListaTxt({preventDefault(){}});}
-    comprobar(w().obtenerListaTxt().length===1,'Lista TXT acepta carencia o duplicado');
+    const lista=w().obtenerListaTxt();comprobar(lista.length===2,'La lista debe conservar el bloqueado y rechazar el repetido');
+    comprobar(w().generarContenidoTxtPreventivo()==='', 'La lista mixta generó un TXT parcial');
+    w().quitarAnimalListaTxt(lista.find(item=>item.caravanaVisual==='91000001').id);
     const contenido=w().generarContenidoTxtPreventivo();comprobar(contenido.includes('91000002') && !contenido.includes('91000001'),'Contenido TXT incluye carencia');
     w().guardarHistorialTxtGenerado(contenido,'sintetico.txt',1);comprobar(w().obtenerHistorialTxt()[0].contenido===contenido,'Historial TXT no conserva contenido');
   }, [3,7]);

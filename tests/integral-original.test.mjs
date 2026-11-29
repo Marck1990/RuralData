@@ -15,7 +15,7 @@ function entorno(modulos) {
     const el={value,innerHTML:'',textContent:'',classList:{add(){},remove(){},toggle(){}},reset(){},focus(){},select(){},addEventListener(){},appendChild(){}};
     elementos.set(id,el);return el;
   };
-  const c=vm.createContext({window:{RuralDataMvp:{sanidadVerificada:true,listar:e=>p.listar(e),guardar:(e,r)=>{if(c.window.RuralDataMvp.escritor===false)throw Error('Edición bloqueada');p.guardarColeccion(e,r);},sincronizar:async()=>{}}},
+  const c=vm.createContext({window:{RuralDataMvp:{sanidadVerificada:true,estadoIdentificaciones:()=>({}),listar:e=>p.listar(e),guardar:(e,r)=>{if(c.window.RuralDataMvp.escritor===false)throw Error('Edición bloqueada');p.guardarColeccion(e,r);},sincronizar:async()=>{}}},
     localStorage:storage,sessionStorage,crypto:webcrypto,console,document:{addEventListener(){},getElementById:id=>elementos.get(id)||null,querySelector:()=>null,createElement:()=>({classList:{add(){},remove(){}},appendChild(){}})},
     confirm:()=>true,alert:s=>avisos.push(s),setTimeout(){},setInterval(){}});
   for(const mod of ['storage',...modulos])vm.runInContext(readFileSync(new URL('../js/'+mod+'.js',import.meta.url),'utf8'),c);
@@ -94,16 +94,16 @@ test('lote revalida tratamiento posterior, evita duplicados y conserva la lectur
   animal(c,'animal-b','91000002');elemento('identificadorAnimalLoteEmbarque','91000002');c.agregarAnimalAlLoteEmbarque();assert.equal(c.obtenerAnimalesLotesEmbarque().length,1);
 });
 
-test('TXT revalida carencias al descargar sin borrar lista ni historial anterior',()=>{
+test('TXT revalida carencias al descargar sin borrar lista ni historial anterior',async()=>{
   const {c,elemento}=entorno(['txt-snig']);animal(c);animal(c,'animal-b','91000002');
   for(const caravana of ['91000001','91000002','91000002']){elemento('identificacionTxt',caravana);c.agregarAnimalAListaTxt({preventDefault(){}});}
   assert.equal(c.obtenerListaTxt().length,2);const listaAntes=JSON.stringify(c.obtenerListaTxt());
   const original=c.generarContenidoTxtPreventivo();assert.equal(original.split('\n').length,2);
   c.guardarHistorialTxtGenerado(original,'antes.txt',2);
   tratamiento(c,'animal-a','2099-12-31');const actual=c.generarContenidoTxtPreventivo();
-  assert.ok(!actual.includes('91000001') && actual.includes('91000002'));
-  const descargas=[];c.descargarContenidoTxt=(contenido,nombre)=>descargas.push({contenido,nombre});c.descargarTxtPreventivo();
-  assert.equal(descargas.length,1);assert.equal(c.obtenerHistorialTxt()[0].cantidadAnimales,1);
+  assert.equal(actual,'');
+  const descargas=[];c.descargarContenidoTxt=(contenido,nombre)=>descargas.push({contenido,nombre});await c.descargarTxtPreventivo();
+  assert.equal(descargas.length,0);assert.equal(c.obtenerHistorialTxt().length,1);
   assert.equal(c.obtenerHistorialTxt().find(h=>h.nombreArchivo==='antes.txt').contenido,original);
   assert.equal(JSON.stringify(c.obtenerListaTxt()),listaAntes);
 });

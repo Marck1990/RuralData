@@ -14,7 +14,7 @@ function entorno(storage=memoria(),perfil={id:'ana',establecimientoId:'campo-a',
  const c=vm.createContext({localStorage:storage,sessionStorage,document,window:{addEventListener(){}},Event,crypto:webcrypto,console,setTimeout(){},clearTimeout(){},setInterval(){},Date:class extends Date{constructor(...args){super(...(args.length?args:['2026-11-14T12:00:00']));}}});
  for(const n of ['storage','animales','sanidad','embarque','lotes-embarque','txt-snig'])vm.runInContext(fuente(n),c);
  const p=crearPersistencia({storage,establecimientoId:c.obtenerEstablecimientoActivo()});
- const iniciar=()=>{c.window.RuralDataMvp={sanidadVerificada:true,listar:e=>p.listar(e),guardar(e,r){p.guardarColeccion(e,r);document.dispatchEvent(new Event('ruraldata:datos'));}};document.dispatchEvent(new Event('ruraldata:lista'));};
+ const iniciar=()=>{c.window.RuralDataMvp={sanidadVerificada:true,estadoIdentificaciones:()=>({}),listar:e=>p.listar(e),guardar(e,r){p.guardarColeccion(e,r);document.dispatchEvent(new Event('ruraldata:datos'));}};document.dispatchEvent(new Event('ruraldata:lista'));};
  for(const id of ['totalAptosEmbarque','totalNoAptosEmbarque','listaNoAptosEmbarque','listaAptosEmbarque','identificacionEmbarque','resultadoBusquedaEmbarque'])elemento(id);
  return {c,storage,elemento,elementos,iniciar,persistencia:p};
 }
@@ -46,7 +46,7 @@ test('tratamiento posterior refresca contadores y bloquea alta manual, importaci
  const registrados=e.c.obtenerAnimales();registrados[0].codigoRFID='858000000001111';e.c.guardarAnimales(registrados);
  e.c.procesarContenidoTxtLoteEmbarque('858000000001111');assert.equal(e.c.obtenerAnimalesLotesEmbarque().length,0);
  const a=e.c.obtenerAnimales()[0];e.c.guardarAnimalesLotesEmbarque([{id:'historico',loteId:'lote',animalId:a.id,estado:'apto'}]);let descargas=0;e.c.descargarArchivoTextoLoteEmbarque=()=>descargas++;e.c.exportarTxtLoteEmbarque();assert.equal(descargas,0);
- assert.equal(e.c.obtenerListaTxtAptaActual([{animalId:a.id,caravanaOchoDigitos:'00001111'}]).length,0);
+ assert.match(e.c.revisarListaTxt([{animalId:a.id,caravanaOchoDigitos:'00001111'}])[0].motivo,/Carencia/);
 });
 test('carencia incompleta o fecha inválida nunca libera; frontera de liberación se recalcula',async()=>{
  const e=entorno();await circuito(e);const r=e.c.obtenerSanidad()[0],a=e.c.obtenerAnimales()[0];
@@ -85,7 +85,10 @@ test('carencia histórica sin animalId prioriza el RFID inequívoco sobre una ca
   assert.equal(resultado.noAptos[0].animal.id, b.id);
   assert.equal(e.c.obtenerCarenciaActivaLoteEmbarque(a), null);
   assert.equal(e.c.obtenerCarenciaActivaLoteEmbarque(b).fechaLiberacion, '2026-11-23');
-  assert.equal(e.c.obtenerListaTxtAptaActual([{animalId:b.id}, {animalId:c.id}])[0].animalId, c.id);
+  const revisionTxt=e.c.revisarListaTxt([{animalId:b.id}, {animalId:c.id}]);
+  assert.match(revisionTxt[0].motivo,/Carencia/);
+  assert.equal(revisionTxt[1].motivo,'');
+  assert.equal(e.c.generarContenidoTxtPreventivo(revisionTxt),'');
  }
  e.elementos.get('identificacionEmbarque').value = b.caravanaVisual;
  await e.c.verificarAptitudPorBusqueda();
@@ -103,7 +106,7 @@ test('carencia histórica sin animalId prioriza el RFID inequívoco sobre una ca
  assert.equal(e.c.obtenerAnimalesLotesEmbarque().length, 0);
  e.c.procesarContenidoTxtLoteEmbarque(a.codigoRFID);
  assert.equal(e.c.obtenerAnimalesLotesEmbarque()[0].animalId, a.id);
- assert.equal(e.c.obtenerListaTxtAptaActual([{animalId:a.id}]).length, 0, 'El código SNIG de ocho dígitos es ambiguo');
+ assert.match(e.c.revisarListaTxt([{animalId:a.id}])[0].motivo,/identifica a más de un animal/);
 });
 
 test('contradicciones y duplicados bloquean a los candidatos sin atribuirles el tratamiento', () => {
@@ -167,7 +170,7 @@ test('sin verificación remota, Embarque, Lotes y TXT bloquean aun con historial
  e.c.window.RuralDataMvp.sanidadVerificada=false;
  assert.equal(e.c.obtenerResultadoEmbarque().aptos.length,0);
  assert.equal(e.c.obtenerCarenciaActivaLoteEmbarque(animal).aptitudNoVerificable,true);
- assert.equal(e.c.obtenerListaTxtAptaActual([{animalId:animal.id}]).length,0);
+ assert.match(e.c.revisarListaTxt([{animalId:animal.id}])[0].motivo,/no verificable/);
  e.c.guardarLotesEmbarque([{id:'lote',estado:'abierto'}]);
  vm.runInContext("loteEmbarqueActivoId='lote'",e.c);
  const aviso=e.elemento('resultadoLecturaLoteEmbarque');

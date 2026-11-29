@@ -157,6 +157,7 @@ test('corregir un tratamiento anterior no borra una carencia anotada en una edic
 
 function consultarAptitud(p,sync,animal) {
   const c=vm.createContext({document:{addEventListener(){}},window:{addEventListener(){},RuralDataMvp:{
+    estadoIdentificaciones:()=>({}),
     get sanidadVerificada(){return sync.sanidadVerificada();}
   }},Date:class extends Date{constructor(...args){super(...(args.length?args:['2026-11-28T12:00:00']));}}});
   for (const archivo of ['storage','embarque','lotes-embarque','txt-snig']) {
@@ -169,7 +170,7 @@ function consultarAptitud(p,sync,animal) {
     return {
       embarque:c.obtenerResultadoEmbarque().aptos.length===1,
       lote:c.revalidarAnimalLoteEmbarque(lectura,[animal],c.obtenerBloqueosSanitariosMvp()).estado==='apto',
-      txt:c.obtenerListaTxtAptaActual([lectura]).length===1
+      txt:!c.revisarListaTxt([lectura])[0].motivo
     };
   };
 }

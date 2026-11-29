@@ -197,6 +197,13 @@ window.RuralDataMvp={
   animalesConCorreccionPendiente(){
     return abrir().estado().pendientes.filter(op=>op.entidad==='animales' && op.rechazo).map(op=>op.registroId);
   },
+  estadoIdentificaciones(){
+    const {pendientes,conflictos}=abrir().estado();
+    return {
+      pendientes:new Set(pendientes.filter(op=>op.entidad==='animales').map(op=>op.registroId)),
+      conflictos:new Set(Object.keys(conflictos).map(clave=>JSON.parse(clave)).filter(([entidad])=>entidad==='animales').map(([,id])=>id))
+    };
+  },
   listar(entidad){
     const cache=abrir();
     const registros=cache.listar(entidad);
