@@ -1,13 +1,8 @@
-import { modelos, desdeSql } from '../js/modelos-mvp.js';
+import { modelos, desdeSql, idValido, prepararRegistro, DatosInvalidos } from '../js/modelos-mvp.js';
 import { abrirDb } from './db.js';
 import { configuracion, autorizar, sinCache, responderError, HttpError } from './auth.js';
 import { listarDelEstablecimiento } from './datos-establecimiento.js';
 import { createHash } from 'node:crypto';
-
-const texto = v => typeof v==='string' ? v.trim() : '';
-const idValido = v => typeof v==='string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
-const fechaValida = v => typeof v==='string' && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
-  !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0,10)===v;
 
 export function crearRegistrosHandler(entidad,{env=process.env,dbFactory=()=>abrirDb(env)} = {}) {
   if (!modelos[entidad]) throw new Error('Entidad no soportada');
@@ -29,36 +24,7 @@ export function crearRegistrosHandler(entidad,{env=process.env,dbFactory=()=>abr
       if (!idValido(operacionId) || !registro || !idValido(registro.id) ||
           !(versionBase===null || (Number.isInteger(versionBase) && versionBase>0))) throw new HttpError(400,'Operación inválida');
       if (registro.establecimiento_id!==undefined || registro.establecimientoId!==undefined) throw new HttpError(403,'El establecimiento lo determina el servidor');
-      const valores = {};
-      for (const [local,columna] of Object.entries(modelos[entidad])) {
-        if (local==='pesoKg') valores[columna] = Number(registro[local]);
-        else if (local==='tieneCarencia') {
-          if (![true,false,0,1].includes(registro[local])) throw new HttpError(400,'Indicá si el tratamiento tiene carencia');
-          valores[columna]=Number(registro[local]);
-        } else if (local==='diasCarencia') {
-          const dias=registro[local];
-          if (!Number.isSafeInteger(dias) || dias<0) throw new HttpError(400,'Días de carencia inválidos');
-          valores[columna]=dias;
-        }
-        else {
-          if (registro[local]!=null && typeof registro[local]!=='string') throw new HttpError(400,'Campo de texto inválido');
-          if ((registro[local]?.length ?? 0)>10000) throw new HttpError(400,'Campo demasiado extenso');
-          valores[columna] = texto(registro[local]);
-        }
-      }
-      if (entidad==='animales' && !valores.caravana_visual && !valores.codigo_rfid) throw new HttpError(400,'Ingresá caravana o RFID');
-      if (entidad==='animales' && valores.fecha_nacimiento && !fechaValida(valores.fecha_nacimiento)) throw new HttpError(400,'Nacimiento inválido');
-      if (entidad==='pesajes' && (!idValido(valores.animal_id) || !fechaValida(valores.fecha) ||
-          !Number.isFinite(valores.peso_kg) || valores.peso_kg<=0)) throw new HttpError(400,'Pesaje inválido');
-      if (entidad==='sanidad') {
-        valores.animal_id ||= null;
-        if (valores.animal_id!==null && !idValido(valores.animal_id)) throw new HttpError(400,'ID de animal inválido');
-        for (const campo of ['fecha_aplicacion','fecha_proxima','fecha_liberacion']) {
-          if (valores[campo] && !fechaValida(valores[campo])) throw new HttpError(400,'Fecha sanitaria inválida');
-        }
-      }
-      const eliminado = registro.eliminado_en ?? null;
-      if (eliminado!==null && (typeof eliminado!=='string' || !Number.isFinite(Date.parse(eliminado)))) throw new HttpError(400,'Fecha de baja inválida');
+      const {valores,eliminado}=prepararRegistro(entidad,registro);
       if (req.method==='DELETE' && !eliminado) throw new HttpError(400,'Falta baja lógica');
       tx = await db.transaction('write');
       const solicitudHash = entidad==='sanidad' ? createHash('sha256').update(JSON.stringify([
@@ -117,6 +83,7 @@ export function crearRegistrosHandler(entidad,{env=process.env,dbFactory=()=>abr
       await tx.commit(); return res.status(actual ? 200 : 201).json({ok:true,registro:confirmado});
     } catch(error) {
       if (tx) { try { await tx.rollback(); } catch {} }
+      if (error instanceof DatosInvalidos) return res.status(400).json({ok:false,error:error.message,campo:error.campo});
       return responderError(res,error);
     } finally { tx?.close(); db?.close(); }
   };

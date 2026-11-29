@@ -1,9 +1,10 @@
 import { crearPersistencia } from './persistencia-mvp.js';
 import { crearSincronizador } from './sincronizador-mvp.js';
 import { espacioProductor } from './identidad-mvp.js';
+import { DatosInvalidos, modelos, prepararRegistro } from './modelos-mvp.js';
 window.espacioProductorMvp=espacioProductor;
 
-let persistencia,espacio,escritor=false,sincronizador,estadoActual='pendiente';
+let persistencia,espacio,escritor=false,sincronizador,estadoActual='pendiente',firmaRechazos;
 let cerrarLock, resolverInicio, paginaActiva=true;
 const inicio = new Promise(resolve=>{resolverInicio=resolve;});
 // La lectura local está disponible al cargar el módulo. El lock solo habilita escrituras.
@@ -36,7 +37,7 @@ function abrir() {
   if(!perfil?.autenticacionMvp)throw new Error('Iniciá sesión una vez para habilitar el almacenamiento offline');
   const id=obtenerEstablecimientoActivo();
   if(!persistencia || espacio!==id) {
-    espacio=id;persistencia=crearPersistencia({storage:localStorage,establecimientoId:id});
+    espacio=id;persistencia=crearPersistencia({storage:localStorage,establecimientoId:id,validarRegistro:prepararRegistro});
     // Nunca adoptar automáticamente datos antiguos o de otra cuenta.
     sincronizador=crearSincronizador({persistencia,identidad:{id:perfil.id,establecimientoId:perfil.establecimientoId},
       identidadActual:()=>paginaActiva && escritor ? obtenerSesion() : null,notificar:mostrarEstado});
@@ -52,22 +53,130 @@ function adoptarSanidadHistorica(cache) {
   }
   if(historicos.length)cache.adoptar('sanidad',historicos);
 }
+
+function etiquetaCampo(campo) {
+  const etiquetas={diasCarencia:'Días de carencia',tieneCarencia:'¿Tiene carencia?',pesoKg:'Peso en kg',
+    fechaAplicacion:'Fecha de aplicación',fechaLiberacion:'Fecha de liberación',fechaProxima:'Próximo control',
+    fechaNacimiento:'Fecha de nacimiento',fecha:'Fecha del pesaje',codigoRFID:'Código RFID',animalId:'Identificador del animal'};
+  return etiquetas[campo] || campo.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,letra=>letra.toUpperCase());
+}
+
+function editorRechazo(op) {
+  const detalle=document.createElement('details');
+  detalle.className='mt-2';
+  const titulo=document.createElement('summary');
+  const entidad={animales:'Animal',pesajes:'Pesaje',sanidad:'Tratamiento'}[op.entidad];
+  const identificacion=op.registro.caravanaVisual || op.registro.identificacion || op.registro.codigoRFID || op.registroId;
+  titulo.textContent=`${entidad} · ${identificacion} · requiere corrección`;
+  const motivo=document.createElement('p');
+  motivo.textContent=op.rechazo.conflicto || op.rechazo.mensaje;
+  detalle.open=Boolean(op.rechazo.conflicto);
+  detalle.append(titulo,motivo);
+  if (!escritor) return detalle;
+
+  let campo=op.rechazo.campo;
+  if (!campo) {
+    try { prepararRegistro(op.entidad,op.registro); }
+    catch(error) { campo=error.campo; }
+  }
+  const campos=modelos[op.entidad];
+  if (campo && !Object.hasOwn(campos,campo)) {
+    const aviso=document.createElement('p');
+    aviso.textContent='El registro quedó guardado y requiere revisión de sus datos técnicos.';
+    detalle.append(aviso);
+    return detalle;
+  }
+
+  const form=document.createElement('form');
+  form.className='d-grid gap-2 mb-2';
+  const camposForm=document.createElement('div');
+  camposForm.className='d-grid gap-2';
+  const errorForm=document.createElement('div');
+  errorForm.className='text-danger';
+  errorForm.setAttribute('role','alert');
+  const boton=document.createElement('button');
+  boton.type='submit';boton.className='btn btn-sm btn-outline-success';
+  boton.textContent='Guardar corrección';
+  const controles=new Map();
+  function agregarCampo(nombre) {
+    if (!nombre || !Object.hasOwn(campos,nombre) || controles.has(nombre)) return;
+    const etiqueta=document.createElement('label');
+    etiqueta.textContent=etiquetaCampo(nombre)+(nombre.startsWith('fecha')?' (AAAA-MM-DD)':'');
+    const tipo=nombre==='tieneCarencia' ? 'select' : nombre==='observaciones' ? 'textarea' : 'input';
+    const control=document.createElement(tipo);
+    control.className='form-control form-control-sm';
+    const valor=op.registro[nombre];
+    if (tipo==='select') {
+      control.className='form-select form-select-sm';
+      for (const [valorOpcion,texto] of [['','Seleccioná una opción'],['si','Sí'],['no','No']]) {
+        const opcion=document.createElement('option');opcion.value=valorOpcion;opcion.textContent=texto;control.append(opcion);
+      }
+      control.value=[true,1].includes(valor)?'si':[false,0].includes(valor)?'no':'';
+    } else {
+      control.value=valor==null?'':String(valor);
+      if (nombre==='diasCarencia' || nombre==='pesoKg') control.inputMode=nombre==='diasCarencia'?'numeric':'decimal';
+      if (tipo==='textarea') control.rows=3;
+    }
+    controles.set(nombre,{control,inicial:control.value});
+    etiqueta.append(control);camposForm.append(etiqueta);
+  }
+  for (const nombre of campo?[campo]:Object.keys(campos)) agregarCampo(nombre);
+  form.append(camposForm,errorForm,boton);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if (!paginaActiva || !escritor || !obtenerSesion()?.autenticacionMvp) return;
+    const cambios={};
+    for (const [nombre,{control,inicial}] of controles) {
+      const valor=control.value;
+      const numerico=nombre==='diasCarencia' || nombre==='pesoKg';
+      if (valor===inicial && !(numerico && typeof op.registro[nombre]==='string')) continue;
+      if (nombre==='tieneCarencia') cambios[nombre]=valor===''?null:valor==='si';
+      else if (numerico) cambios[nombre]=valor.trim()===''?null:Number(valor.replace(',','.'));
+      else cambios[nombre]=valor;
+    }
+    try {
+      if (!abrir().corregirRechazo(op.id,cambios)) {
+        mostrarEstado('conflicto');
+        return;
+      }
+    }
+    catch(error) {
+      agregarCampo(error.campo);
+      errorForm.textContent=error.message;
+      controles.get(error.campo)?.control.focus();
+      return;
+    }
+    notificarDatos();
+    mostrarEstado('pendiente');
+    void window.RuralDataMvp.sincronizar();
+  });
+  detalle.append(form);
+  return detalle;
+}
+
 function mostrarEstado(estado) {
   estadoActual=estado;
   const panel=document.getElementById('estadoSincronizacionMvp');if(!panel)return;
   const e=persistencia?.estado();
+  const rechazos=e?.pendientes.filter(op=>op.rechazo && !op.rechazo.corregido) ?? [];
   const texto={sesion:'Sesión vencida: los datos siguen guardados. Iniciá sesión para sincronizar.',
-    deshabilitado:'Sincronización no habilitada en el servidor. Datos guardados en este equipo.',
+    deshabilitado:'El servicio no pudo completar la sincronización. Los datos siguen guardados en este equipo.',
     offline:'Sin conexión: cambios guardados en este equipo.',conflicto:'Hay conflictos que requieren revisión.',
-    pendiente:'Cambios pendientes de sincronizar.',listo:'Datos sincronizados.'};
+    rechazo:'Hay datos que requieren corrección.',pendiente:'Cambios pendientes de sincronizar.',listo:'Datos sincronizados.'};
   panel.querySelector('[data-estado]').textContent=(escritor?'':'Otra pestaña tiene la edición. ')+(texto[estado]||texto.pendiente)+
-    (e ? ' Pendientes: '+e.pendientes.length+'.' : '');
+    (e ? ' Pendientes: '+e.pendientes.length+'.' : '')+(rechazos.length ? ` Para corregir: ${rechazos.length}.` : '');
+  const listaRechazos=panel.querySelector('[data-rechazos]');
+  const firma=JSON.stringify([escritor,rechazos.map(op=>[op.id,op.rechazo])]);
+  if (firmaRechazos!==firma) {
+    firmaRechazos=firma;
+    listaRechazos.replaceChildren(...rechazos.map(editorRechazo));
+  }
   const lista=panel.querySelector('[data-conflictos]');lista.replaceChildren();
   for(const [k,r] of Object.entries(e?.conflictos || {})) {
     const detalle=document.createElement('details');const titulo=document.createElement('summary');
     titulo.textContent='Revisar '+JSON.parse(k)[0]+' / '+r.id;detalle.append(titulo);
     const pre=document.createElement('pre');pre.textContent=JSON.stringify({local:e.registros[k],remoto:r},null,2);detalle.append(pre);
-    if(!r.sinVersion)for(const [label,local]of [['Conservar mis cambios',true],['Aceptar remoto',false]]) {
+    if(!r.sinVersion && !rechazos.some(op=>op.clave===k))for(const [label,local]of [['Conservar mis cambios',true],['Aceptar remoto',false]]) {
       const btn=document.createElement('button');btn.type='button';btn.className='btn btn-sm btn-outline-secondary';btn.textContent=label;
       btn.onclick=()=>{if(escritor && confirm('¿'+label+' para este registro?')){persistencia.resolver(k,local);if(JSON.parse(k)[0]==='sanidad')sincronizador.invalidarSanidad();notificarDatos();mostrarEstado('pendiente');}};
       detalle.append(btn);
@@ -85,6 +194,9 @@ window.RuralDataMvp={
     return paginaActiva && navigator.onLine!==false && obtenerSesion()?.autenticacionMvp &&
       sincronizador?.sanidadVerificada?.()===true;
   },
+  animalesConCorreccionPendiente(){
+    return abrir().estado().pendientes.filter(op=>op.entidad==='animales' && op.rechazo).map(op=>op.registroId);
+  },
   listar(entidad){
     const cache=abrir();
     const registros=cache.listar(entidad);
@@ -96,7 +208,12 @@ window.RuralDataMvp={
     if(!escritor)throw new Error('Edición bloqueada: usá una sola pestaña con Web Locks disponible');
     const cache=abrir();
     if(entidad==='sanidad')adoptarSanidadHistorica(cache);
-    cache.guardarColeccion(entidad,registros);notificarDatos();mostrarEstado('pendiente');
+    try { cache.guardarColeccion(entidad,registros); }
+    catch(error) {
+      if (error instanceof DatosInvalidos) throw new Error(`Datos inválidos en ${etiquetaCampo(error.campo).toLowerCase()}. ${error.message}`);
+      throw error;
+    }
+    notificarDatos();mostrarEstado('pendiente');
   },
   async sincronizar(){
     await inicio;
@@ -116,10 +233,11 @@ document.dispatchEvent(new Event('ruraldata:lista'));
 document.addEventListener('DOMContentLoaded',()=>{
   if(paginaPublica || !obtenerSesion()?.autenticacionMvp)return;
   const panel=document.createElement('aside');panel.id='estadoSincronizacionMvp';panel.className='alert alert-light m-2';
-  const estado=document.createElement('span');estado.dataset.estado='';panel.append(estado);
+  const estado=document.createElement('span');estado.dataset.estado='';estado.setAttribute('role','status');panel.append(estado);
   const boton=document.createElement('button');boton.type='button';boton.className='btn btn-sm btn-outline-success ms-2';boton.textContent='Sincronizar';
   boton.onclick=()=>window.RuralDataMvp.sincronizar();panel.append(boton);
   const login=document.createElement('a');login.href=location.pathname.includes('/pages/')?'../login.html':'login.html';login.textContent=' Iniciar sesión';panel.append(login);
+  const rechazos=document.createElement('div');rechazos.dataset.rechazos='';panel.append(rechazos);
   const conflictos=document.createElement('div');conflictos.dataset.conflictos='';panel.append(conflictos);
   document.body.append(panel);mostrarEstado(estadoActual);
   void inicio.then(()=>{

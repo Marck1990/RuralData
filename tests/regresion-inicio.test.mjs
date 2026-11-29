@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { crearPersistencia } from '../js/persistencia-mvp.js';
 import { espacioProductor } from '../js/identidad-mvp.js';
+import { DatosInvalidos, modelos, prepararRegistro } from '../js/modelos-mvp.js';
 import { memoria } from './helpers.mjs';
 
 const fuente=n=>readFileSync(new URL('../js/'+n+'.js',import.meta.url),'utf8');
@@ -16,7 +17,7 @@ function entorno(localStorage=memoria(),perfil=ana) {
   for(const id of ['listaAnimales','totalAnimalesListado','totalAnimalesCompletos','totalAnimalesPendientes','totalAnimalesCarencia','filtroListadoAnimales','usuarioActivo'])elementos.set(id,{value:'',textContent:'0',innerHTML:'',addEventListener(){},appendChild(){}});
   const document={addEventListener:eventos.addEventListener.bind(eventos),dispatchEvent:eventos.dispatchEvent.bind(eventos),getElementById:id=>elementos.get(id)||null,querySelector:()=>null,createElement:()=>({})};
   const window={location:{pathname:'/index.html'},addEventListener(){}};
-  const c=vm.createContext({localStorage,sessionStorage,window,document,Event,crypto:webcrypto,console,setTimeout(){},setInterval(){},navigator:{locks:{request:async(n,o,fn)=>fn({})}},crearPersistencia,espacioProductor,
+  const c=vm.createContext({localStorage,sessionStorage,window,document,Event,crypto:webcrypto,console,setTimeout(){},setInterval(){},navigator:{locks:{request:async(n,o,fn)=>fn({})}},crearPersistencia,espacioProductor,DatosInvalidos,modelos,prepararRegistro,
     crearSincronizador:({persistencia})=>({async sincronizar(){if(c.remoto)persistencia.recibir('animales',c.remoto);}})});
   for(const n of ['storage','listados','auth'])vm.runInContext(fuente(n),c);
   const iniciar=()=>vm.runInContext('(async()=>{'+fuente('integracion-mvp').replace(/^import .*;\r?\n/gm,'')+'})()',c);
@@ -116,4 +117,55 @@ test('login usa nombre del perfil validado y no el contexto de otra cuenta; esca
   e.c.localStorage.setItem('ruraldata_contexto_offline_v2',JSON.stringify({...ana,id:'otro',nombre:'Otra cuenta'}));
   e.c.mostrarUsuarioActivo();assert.match(e.elementos.get('usuarioActivo').innerHTML,/<strong>Ana QA<\/strong>/);assert.doesNotMatch(e.elementos.get('usuarioActivo').innerHTML,/Otra cuenta/);
   e.c.guardarSesion({...ana,nombre:'<img src=x>'});e.c.mostrarUsuarioActivo();assert.match(e.elementos.get('usuarioActivo').innerHTML,/&lt;img src=x&gt;/);
+});
+
+test('el panel conserva el motivo, permite corregir y muestra pendiente hasta confirmar',async()=>{
+  const e=entorno();
+  const crearNodo=tag=>({tag,children:[],dataset:{},value:'',eventos:{},
+    setAttribute(){},focus(){},append(...nodos){this.children.push(...nodos);},
+    replaceChildren(...nodos){this.children=nodos;},
+    addEventListener(tipo,fn){this.eventos[tipo]=fn;},
+    querySelector(selector){return this.children.find(nodo=>Object.hasOwn(nodo.dataset,selector.slice(6,-1)));}
+  });
+  let montar;
+  const escuchar=e.c.document.addEventListener;
+  e.c.document.addEventListener=(tipo,fn,opciones)=>{
+    if (tipo==='DOMContentLoaded') montar=fn;
+    else escuchar(tipo,fn,opciones);
+  };
+  e.c.document.createElement=crearNodo;
+  e.c.document.body={append:nodo=>e.elementos.set(nodo.id,nodo)};
+  e.c.location=e.c.window.location;
+  e.c.crearSincronizador=({persistencia,notificar})=>({
+    async sincronizar(){
+      const pendientes=persistencia.estado().pendientes;
+      notificar(pendientes.some(op=>op.rechazo && !op.rechazo.corregido)?'rechazo':'pendiente');
+    }
+  });
+  const op=e.cache.cambiar('animales',{...animal,observaciones:'x'.repeat(10001)});
+  e.cache.rechazar(op.id,'El campo admite hasta 10.000 caracteres','observaciones');
+  await e.iniciar();
+  montar();
+  await e.c.window.RuralDataMvp.sincronizar();
+  const panel=e.elementos.get('estadoSincronizacionMvp');
+  const estado=panel.querySelector('[data-estado]');
+  const rechazos=panel.querySelector('[data-rechazos]');
+  assert.match(estado.textContent,/requieren corrección/);
+  const [detalle]=rechazos.children;
+  const [,motivo,form]=detalle.children;
+  assert.match(motivo.textContent,/10.000/);
+  const [campos,feedback]=form.children;
+  const campo=campos.children[0].children[0];
+  assert.equal(campo.value.length,10001);
+  campo.value+='x';
+  form.eventos.submit({preventDefault(){}});
+  assert.match(feedback.textContent,/10.000/);
+
+  campo.value='Observación corregida';
+  form.eventos.submit({preventDefault(){}});
+  assert.equal(e.cache.estado().pendientes[0].id,op.id);
+  assert.equal(e.cache.estado().pendientes[0].rechazo.corregido,true);
+  assert.equal(e.cache.listar('animales')[0].observaciones,campo.value);
+  assert.equal(rechazos.children.length,0);
+  assert.match(estado.textContent,/Pendientes: 1/);
 });

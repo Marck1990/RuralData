@@ -279,9 +279,14 @@ function obtenerBloqueosSanitariosMvp(animales = obtenerAnimales(), verificarRem
         : registro;
     }
   }
-  if (verificarRemoto && window.RuralDataMvp?.sanidadVerificada !== true) {
-    for (const animal of animales) {
-      bloqueos[animal.id] ??= { motivoPreventivo: MOTIVO_SANIDAD_NO_VERIFICADA, aptitudNoVerificable: true };
+  if (verificarRemoto) {
+    for (const id of window.RuralDataMvp?.animalesConCorreccionPendiente?.() ?? []) {
+      bloqueos[id] ??= { motivoPreventivo: 'Aptitud no verificable. Corregí y sincronizá los datos de este animal.', aptitudNoVerificable: true };
+    }
+    if (window.RuralDataMvp?.sanidadVerificada !== true) {
+      for (const animal of animales) {
+        bloqueos[animal.id] ??= { motivoPreventivo: MOTIVO_SANIDAD_NO_VERIFICADA, aptitudNoVerificable: true };
+      }
     }
   }
   return bloqueos;
