@@ -40,7 +40,8 @@ function abrir() {
     espacio=id;persistencia=crearPersistencia({storage:localStorage,establecimientoId:id,validarRegistro:prepararRegistro});
     // Nunca adoptar automáticamente datos antiguos o de otra cuenta.
     sincronizador=crearSincronizador({persistencia,identidad:{id:perfil.id,establecimientoId:perfil.establecimientoId},
-      identidadActual:()=>paginaActiva && escritor ? obtenerSesion() : null,notificar:mostrarEstado});
+      identidadActual:()=>paginaActiva && escritor ? obtenerSesion() : null,notificar:mostrarEstado,
+      alCargarAnimales:()=>document.dispatchEvent(new Event('ruraldata:animales-cargados'))});
   }
   return persistencia;
 }
@@ -190,6 +191,12 @@ function notificarDatos() {
 window.RuralDataMvp={
   listo:inicio,
   get escritor(){return escritor;},
+  estadoCargaAnimales(){
+    if(!paginaActiva || !escritor || !obtenerSesion()?.autenticacionMvp || estadoActual==='sesion')return 'no_disponibles';
+    abrir();
+    const carga=sincronizador.estadoCargaAnimales();
+    return carga==='pendiente' && estadoActual==='deshabilitado' ? 'no_disponibles' : carga;
+  },
   get sanidadVerificada(){
     return paginaActiva && navigator.onLine!==false && obtenerSesion()?.autenticacionMvp &&
       sincronizador?.sanidadVerificada?.()===true;

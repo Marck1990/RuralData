@@ -1199,6 +1199,49 @@ button.app-rural-side-item {
   font-family: inherit;
 }
 
+.rural-exportar-txt {
+  width: min(34rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border: 1px solid var(--borde);
+  border-radius: 22px;
+  background: var(--blanco);
+  color: var(--texto);
+  overflow-wrap: anywhere;
+}
+
+.rural-exportar-txt::backdrop {
+  background: rgb(6 43 37 / 58%);
+}
+
+.rural-exportar-txt-totales {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+}
+
+.rural-exportar-txt-totales div {
+  padding: .6rem .15rem;
+  border-radius: 12px;
+  background: var(--verde-suave);
+  text-align: center;
+}
+
+.rural-exportar-txt-totales dt {
+  font-size: clamp(.8125rem, 3.75vw, .95rem);
+  overflow-wrap: normal;
+}
+
+.rural-exportar-txt-totales dd {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.rural-exportar-txt button {
+  min-height: 44px;
+}
+
 .app-rural-side-item:disabled {
   opacity: 0.7;
   cursor: not-allowed;

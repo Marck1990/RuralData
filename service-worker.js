@@ -1,4 +1,4 @@
-const CACHE_NAME = "ruraldata-cache-v65";
+const CACHE_NAME = "ruraldata-cache-v66";
 
 const ARCHIVOS_CACHE = [
   "./",
@@ -26,6 +26,7 @@ const ARCHIVOS_CACHE = [
   "js/embarque.js",
   "js/txt-snig.js",
   "js/importar-txt.js",
+  "js/exportar-txt.js",
   "js/lotes-embarque.js",
 
   "pages/registrar-animal.html",

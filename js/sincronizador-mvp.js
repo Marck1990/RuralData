@@ -2,8 +2,10 @@ import { mismaIdentidad } from './identidad-mvp.js';
 const entidades = ['animales','pesajes','sanidad'];
 class ErrorConexion extends Error {}
 
-export function crearSincronizador({persistencia,identidad,identidadActual=()=>identidad,fetcher=fetch,notificar=()=>{},ahora=Date.now}) {
+export function crearSincronizador({persistencia,identidad,identidadActual=()=>identidad,fetcher=fetch,notificar=()=>{},
+  alCargarAnimales=()=>{},ahora=Date.now}) {
   let activo,verificadaHasta=0;
+  let cargaAnimales='pendiente';
   async function pedir(url,opciones={}) {
     if(!mismaIdentidad(identidad,identidadActual()))throw new Error('La cuenta local cambió');
     let response;
@@ -55,6 +57,10 @@ export function crearSincronizador({persistencia,identidad,identidadActual=()=>i
           notificar(response.status===401?'sesion':'deshabilitado');return;
         }
         for(const registro of datos[entidad])persistencia.recibir(entidad,registro);
+        if(entidad==='animales'){
+          cargaAnimales='disponibles';
+          alCargarAnimales();
+        }
         if(entidad==='sanidad')verificadaHasta=inicioLectura+60000;
       }
       const estado=persistencia.estado();
@@ -67,6 +73,7 @@ export function crearSincronizador({persistencia,identidad,identidadActual=()=>i
     }
   }
   return {
+    estadoCargaAnimales(){return cargaAnimales;},
     invalidarSanidad(){verificadaHasta=0;},
     sanidadVerificada(){
       if(activo || ahora()>=verificadaHasta || !mismaIdentidad(identidad,identidadActual()))return false;
@@ -74,6 +81,15 @@ export function crearSincronizador({persistencia,identidad,identidadActual=()=>i
       return !e.pendientes.some(op=>op.entidad==='sanidad') &&
         !Object.keys(e.conflictos).some(clave=>JSON.parse(clave)[0]==='sanidad');
     },
-    sincronizar(){if(!activo)activo=ejecutar().finally(()=>{activo=null;});return activo;}
+    sincronizar(){
+      if(!activo){
+        cargaAnimales='cargando';
+        activo=ejecutar().finally(()=>{
+          if(cargaAnimales==='cargando')cargaAnimales='no_disponibles';
+          activo=null;
+        });
+      }
+      return activo;
+    }
   };
 }
