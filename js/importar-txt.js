@@ -9,14 +9,12 @@
 // - ingresar manualmente uno por uno
 // - eliminar animales de la importación
 
-let resultadoImportacionTxt = {
-  lineas: [],
-  encontrados: [],
-  noRegistrados: [],
-  enCarencia: [],
-  duplicados: [],
-  invalidos: []
-};
+function crearResultadoImportacionTxt() {
+  return { lineas: [], encontrados: [], noRegistrados: [], enCarencia: [], duplicados: [], invalidos: [], conflictos: [] };
+}
+
+const CARAVANA_CON_PREFIJO_TXT = /^A00000008580000\d{8}$/i;
+let resultadoImportacionTxt = crearResultadoImportacionTxt();
 
 document.addEventListener("DOMContentLoaded", function () {
   inicializarImportarTxt();
@@ -25,6 +23,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 function inicializarImportarTxt() {
   const btnProcesar = document.getElementById("btnProcesarTxtImportado");
+  const archivo = document.getElementById("archivoTxtImportado");
   const btnTabEncontrados = document.getElementById("btnTabEncontradosImportar");
   const btnTabNoRegistrados = document.getElementById("btnTabNoRegistradosImportar");
 
@@ -35,6 +34,12 @@ function inicializarImportarTxt() {
   if (btnProcesar) {
     btnProcesar.addEventListener("click", procesarArchivoTxtImportado);
   }
+  archivo?.addEventListener("change", function () {
+    resultadoImportacionTxt = crearResultadoImportacionTxt();
+    mostrarResultadosImportacionTxt();
+    controlarPanelDecisionImportarTxt();
+    mostrarMensajeImportarTxt("", "info");
+  });
 
   if (btnTabEncontrados) {
     btnTabEncontrados.addEventListener("click", function () {
@@ -83,6 +88,7 @@ function procesarArchivoTxtImportado() {
   const lector = new FileReader();
 
   lector.onload = function (evento) {
+    if (inputArchivo.files[0] !== archivo) return;
     const contenido = evento.target.result;
     const firmaArchivo = generarFirmaArchivoTxt(contenido);
 
@@ -105,7 +111,7 @@ function procesarArchivoTxtImportado() {
   };
 
   lector.onerror = function () {
-    mostrarMensajeImportarTxt("No se pudo leer el archivo.", "danger");
+    if (inputArchivo.files[0] === archivo) mostrarMensajeImportarTxt("No se pudo leer el archivo.", "danger");
   };
 
   lector.readAsText(archivo);
@@ -113,18 +119,15 @@ function procesarArchivoTxtImportado() {
 
 // Analiza el contenido completo del TXT.
 function analizarContenidoTxtImportado(contenido, nombreArchivo, firmaArchivo) {
-  resultadoImportacionTxt = {
-    lineas: [],
-    encontrados: [],
-    noRegistrados: [],
-    enCarencia: [],
-    duplicados: [],
-    invalidos: []
-  };
-
+  resultadoImportacionTxt = crearResultadoImportacionTxt();
+  const resultado = resultadoImportacionTxt;
   const lineas = contenido.split(/\r?\n/);
   const carenciasActivas = obtenerCarenciasActivasImportarTxt();
-  const caravanasLeidasEnEsteTxt = {};
+  const animales = obtenerAnimales();
+  const conflictosLocales = window.RuralDataMvp?.estadoIdentificaciones?.()?.conflictos;
+  const codigosLeidos = new Set();
+  const animalesEncontrados = new Set();
+  const altasPorCaravana = new Map();
 
   for (let i = 0; i < lineas.length; i++) {
     const lineaOriginal = lineas[i].trim();
@@ -132,124 +135,86 @@ function analizarContenidoTxtImportado(contenido, nombreArchivo, firmaArchivo) {
     if (lineaOriginal.length === 0) continue;
 
     const registro = parsearLineaTxtImportada(lineaOriginal, i + 1);
-
-    if (!registro) continue;
-
-    if (!registro.caravanaOchoDigitos) {
-      registro.estado = "Formato inválido";
-      resultadoImportacionTxt.invalidos.push(registro);
-      resultadoImportacionTxt.lineas.push(registro);
+    resultado.lineas.push(registro);
+    if (registro.motivo) {
+      resultado.invalidos.push(registro);
       continue;
     }
 
-    if (caravanasLeidasEnEsteTxt[registro.caravanaOchoDigitos]) {
-      registro.estado = "Duplicado en TXT";
-      registro.encontrado = false;
-
-      resultadoImportacionTxt.duplicados.push(registro);
-      resultadoImportacionTxt.lineas.push(registro);
-
+    const codigo = normalizarTextoImportarTxt(registro.codigoCompleto);
+    if (codigosLeidos.has(codigo)) {
+      clasificarIncidenciaImportarTxt(registro, "duplicados", "Duplicado en TXT", "El identificador ya aparece en una lectura anterior.");
       continue;
     }
+    codigosLeidos.add(codigo);
 
-    caravanasLeidasEnEsteTxt[registro.caravanaOchoDigitos] = true;
-
-    const animal = buscarAnimalImportado(
-      registro.codigoCompleto,
-      registro.caravanaOchoDigitos
-    );
-
-    if (animal) {
-      const claveAnimal = obtenerClaveAnimalImportarTxt(animal);
-      const carencia = carenciasActivas[claveAnimal];
-
-      registro.animal = animal;
-      registro.encontrado = true;
-
-      if (carencia) {
-        registro.estado = "En carencia";
-        registro.carencia = carencia;
-
-        resultadoImportacionTxt.enCarencia.push(registro);
+    const { animal, motivo } = resolverIdentificacionImportarTxt(registro, animales, conflictosLocales);
+    if (motivo) {
+      clasificarIncidenciaImportarTxt(registro, "conflictos", "Identificación en conflicto", motivo);
+    } else if (animal) {
+      const clave = obtenerClaveAnimalImportarTxt(animal);
+      if (animalesEncontrados.has(clave)) {
+        clasificarIncidenciaImportarTxt(registro, "duplicados", "Duplicado en TXT", "Otra lectura de este archivo identifica al mismo animal.");
       } else {
-        registro.estado = "Registrado";
+        animalesEncontrados.add(clave);
+        moverRegistroAEncontrados(registro, animal, carenciasActivas);
       }
-
-      resultadoImportacionTxt.encontrados.push(registro);
     } else {
-      registro.encontrado = false;
-      registro.estado = "No registrado";
-
-      resultadoImportacionTxt.noRegistrados.push(registro);
+      const caravana = registro.caravanaOchoDigitos;
+      if (!altasPorCaravana.has(caravana)) altasPorCaravana.set(caravana, []);
+      altasPorCaravana.get(caravana).push(registro);
     }
-
-    resultadoImportacionTxt.lineas.push(registro);
   }
 
-  guardarArchivoProcesadoTxt(nombreArchivo, firmaArchivo, resultadoImportacionTxt.lineas.length);
+  for (const registros of altasPorCaravana.values()) {
+    if (registros.length === 1) {
+      registros[0].estado = "No registrado";
+      resultado.noRegistrados.push(registros[0]);
+    } else {
+      for (const registro of registros) {
+        clasificarIncidenciaImportarTxt(registro, "conflictos", "Identificación en conflicto",
+          "El TXT contiene identificadores distintos con los mismos últimos ocho dígitos. Revisá las lecturas antes de importar.");
+      }
+    }
+  }
 
+  guardarArchivoProcesadoTxt(nombreArchivo, firmaArchivo, resultado.lineas.length);
   mostrarResultadosImportacionTxt();
   controlarPanelDecisionImportarTxt();
 
-  let mensaje =
-    "TXT procesado correctamente. Líneas leídas: " +
-    resultadoImportacionTxt.lineas.length +
-    ".";
-
-  if (resultadoImportacionTxt.duplicados.length > 0) {
-    mensaje += " Duplicados dentro del TXT: " + resultadoImportacionTxt.duplicados.length + ".";
-  }
-
-  if (resultadoImportacionTxt.invalidos.length > 0) {
-    mensaje += " Líneas inválidas: " + resultadoImportacionTxt.invalidos.length + ".";
-  }
-
-  mostrarMensajeImportarTxt(mensaje, "success");
+  const validas = resultado.encontrados.length + resultado.noRegistrados.length;
+  const incidencias = resumirIncidenciasImportarTxt();
+  mostrarMensajeImportarTxt(
+    `Líneas válidas: ${validas} (${resultado.encontrados.length} de animales registrados, ${resultado.noRegistrados.length} disponibles para alta).` + incidencias,
+    incidencias || !validas ? "warning" : "success"
+  );
 }
 
 // Parsea una línea del TXT.
 function parsearLineaTxtImportada(lineaOriginal, numeroLinea) {
   let linea = lineaOriginal.trim();
-
-  if (linea.startsWith("[")) {
-    linea = linea.substring(1);
-  }
-
-  if (linea.endsWith("]")) {
-    linea = linea.substring(0, linea.length - 1);
-  }
-
-  if (linea.startsWith("|")) {
-    linea = linea.substring(1);
-  }
-
-  if (linea.endsWith("|")) {
-    linea = linea.substring(0, linea.length - 1);
+  if (linea.startsWith("[|") && linea.endsWith("|]")) {
+    linea = linea.slice(2, -2);
+  } else if (linea.startsWith("|") && linea.endsWith("|")) {
+    linea = linea.slice(1, -1);
   }
 
   const partes = linea.split("|");
-
-  if (partes.length < 4) {
-    return {
-      id: crypto.randomUUID(),
-      numeroLinea: numeroLinea,
-      lineaOriginal: lineaOriginal,
-      codigoCompleto: "",
-      caravanaOchoDigitos: "",
-      fechaLectura: "",
-      horaLectura: "",
-      numeroGuia: "",
-      estado: "Formato inválido",
-      encontrado: false,
-      animal: null,
-      carencia: null
-    };
+  const estructuraValida = partes.length >= 4 && !/[\[\]]/.test(linea) && !linea.startsWith("|");
+  const campos = estructuraValida ? partes.slice(0, 4).map(campo => campo.trim()) : [];
+  const [codigoCompleto = "", fechaTxt = "", horaTxt = "", numeroGuia = ""] = campos;
+  let motivo = "";
+  if (!estructuraValida) {
+    motivo = "Estructura inválida. Separá identificador, fecha, hora y guía con | y revisá el cierre de la línea.";
+  } else if (!/^\d{8,}$/.test(codigoCompleto) && !CARAVANA_CON_PREFIJO_TXT.test(codigoCompleto)) {
+    motivo = "Identificador inválido. Revisá el código de la lectura y sus ceros iniciales.";
+  } else if (!esFechaLecturaValidaImportarTxt(fechaTxt)) {
+    motivo = "Fecha inválida. Ingresá una fecha real en formato DDMMYYYY.";
+  } else if (!/^(?:[01]\d|2[0-3])[0-5]\d[0-5]\d$/.test(horaTxt)) {
+    motivo = "Hora inválida. Ingresá una hora real en formato HHMMSS.";
+  } else if (!numeroGuia) {
+    motivo = "Falta el campo de guía de la lectura.";
   }
-
-  const codigoCompleto = partes[0].trim();
-  const fechaTxt = partes[1].trim();
-  const horaTxt = partes[2].trim();
-  const numeroGuia = partes[3].trim();
 
   return {
     id: crypto.randomUUID(),
@@ -262,11 +227,37 @@ function parsearLineaTxtImportada(lineaOriginal, numeroLinea) {
     numeroGuia: numeroGuia,
     fechaFormateada: formatearFechaImportadaTxt(fechaTxt),
     horaFormateada: formatearHoraImportadaTxt(horaTxt),
-    estado: "Procesado",
+    estado: motivo ? "Formato inválido" : "Procesado",
+    motivo,
     encontrado: false,
     animal: null,
     carencia: null
   };
+}
+
+function esFechaLecturaValidaImportarTxt(valor) {
+  if (!/^\d{8}$/.test(valor)) return false;
+  const dia = Number(valor.slice(0, 2));
+  const mes = Number(valor.slice(2, 4));
+  const anio = Number(valor.slice(4));
+  const fecha = new Date(0);
+  fecha.setUTCFullYear(anio, mes - 1, dia);
+  return anio > 0 && fecha.getUTCFullYear() === anio && fecha.getUTCMonth() === mes - 1 && fecha.getUTCDate() === dia;
+}
+
+function clasificarIncidenciaImportarTxt(registro, grupo, estado, motivo) {
+  registro.estado = estado;
+  registro.motivo = motivo;
+  resultadoImportacionTxt[grupo].push(registro);
+}
+
+function resumirIncidenciasImportarTxt() {
+  const resultado = resultadoImportacionTxt;
+  const cuentas = [];
+  if (resultado.invalidos.length) cuentas.push(`Inválidas: ${resultado.invalidos.length}.`);
+  if (resultado.duplicados.length) cuentas.push(`Duplicadas: ${resultado.duplicados.length}.`);
+  if (resultado.conflictos.length) cuentas.push(`Con conflicto de identificación: ${resultado.conflictos.length}.`);
+  return cuentas.length ? " " + cuentas.join(" ") : "";
 }
 
 // Muestra u oculta la pregunta de ingreso al registro.
@@ -329,30 +320,20 @@ function ingresarTodosLosAnimalesTxt() {
   if (!confirmar) return;
 
   let cantidadAgregados = 0;
-  let cantidadOmitidos = 0;
-
   const copiaNoRegistrados = resultadoImportacionTxt.noRegistrados.slice();
 
-  for (let i = 0; i < copiaNoRegistrados.length; i++) {
-    const agregado = agregarAnimalImportadoAlRegistro(copiaNoRegistrados[i]);
-
-    if (agregado) {
-      cantidadAgregados++;
-    } else {
-      cantidadOmitidos++;
-    }
+  for (const registro of copiaNoRegistrados) {
+    if (agregarAnimalImportadoAlRegistro(registro)) cantidadAgregados++;
   }
 
   mostrarResultadosImportacionTxt();
   controlarPanelDecisionImportarTxt();
 
+  const cantidadOmitidos = copiaNoRegistrados.length - cantidadAgregados;
+  const incidencias = resumirIncidenciasImportarTxt();
   mostrarMensajeImportarTxt(
-    "Se ingresaron " +
-      cantidadAgregados +
-      " animales. Omitidos por duplicado o error: " +
-      cantidadOmitidos +
-      ".",
-    "success"
+    `Animales ingresados: ${cantidadAgregados}. Altas no realizadas: ${cantidadOmitidos}.` + incidencias,
+    cantidadOmitidos || incidencias ? "warning" : "success"
   );
 }
 
@@ -366,18 +347,17 @@ function agregarAnimalIndividualTxt(idRegistro) {
   }
 
   const agregado = agregarAnimalImportadoAlRegistro(registro);
+  mostrarResultadosImportacionTxt();
+  controlarPanelDecisionImportarTxt();
 
   if (!agregado) {
     mostrarMensajeImportarTxt(
-      "No se pudo agregar. Es posible que esa caravana ya exista en el registro.",
+      registro.motivo || "Este animal ya figura en el registro. No se generó un alta.",
       "warning"
     );
 
     return;
   }
-
-  mostrarResultadosImportacionTxt();
-  controlarPanelDecisionImportarTxt();
 
   mostrarMensajeImportarTxt(
     "Animal " + registro.caravanaOchoDigitos + " agregado al registro de RuralData.",
@@ -387,64 +367,36 @@ function agregarAnimalIndividualTxt(idRegistro) {
 
 // Agrega el animal importado al arreglo real de animales.
 function agregarAnimalImportadoAlRegistro(registro) {
-  if (!registro || !registro.caravanaOchoDigitos) {
-    return false;
-  }
-
-  const yaExiste = buscarAnimalImportado(
-    registro.codigoCompleto,
-    registro.caravanaOchoDigitos
-  );
-
-  if (yaExiste) {
-    moverRegistroAEncontrados(registro, yaExiste);
-    return false;
-  }
-
   const animales = obtenerAnimales();
-
-  if (existeCaravanaEnAnimales(animales, registro.caravanaOchoDigitos, registro.codigoCompleto)) {
+  const conflictosLocales = window.RuralDataMvp?.estadoIdentificaciones?.()?.conflictos;
+  const { animal, motivo } = resolverIdentificacionImportarTxt(registro, animales, conflictosLocales);
+  if (motivo) {
+    quitarRegistroNoRegistradoDeMemoria(registro.id);
+    clasificarIncidenciaImportarTxt(registro, "conflictos", "Identificación en conflicto", motivo);
+    return false;
+  }
+  if (animal) {
+    const clave = obtenerClaveAnimalImportarTxt(animal);
+    if (resultadoImportacionTxt.encontrados.some(({ animal }) => obtenerClaveAnimalImportarTxt(animal) === clave)) {
+      quitarRegistroNoRegistradoDeMemoria(registro.id);
+      clasificarIncidenciaImportarTxt(registro, "duplicados", "Duplicado en TXT", "Otra lectura de este archivo identifica al mismo animal.");
+    } else {
+      moverRegistroAEncontrados(registro, animal, obtenerCarenciasActivasImportarTxt());
+    }
     return false;
   }
 
   const nuevoAnimal = crearAnimalDesdeRegistroImportado(registro);
-
-  animales.push(nuevoAnimal);
-  guardarAnimales(animales);
-
-  moverRegistroAEncontrados(registro, nuevoAnimal);
-
-  return true;
-}
-
-// Revisión extra para evitar duplicar caravana o RFID.
-function existeCaravanaEnAnimales(animales, caravanaOchoDigitos, codigoCompleto) {
-  const codigoNormalizado = normalizarTextoImportarTxt(codigoCompleto);
-
-  for (let i = 0; i < animales.length; i++) {
-    const animal = animales[i];
-
-    const caravanaVisual = animal.caravanaVisual || "";
-    const codigoRFID = animal.codigoRFID || "";
-
-    const caravanaVisualOcho = obtenerUltimosOchoDigitosImportarTxt(caravanaVisual);
-    const codigoRFIDOcho = obtenerUltimosOchoDigitosImportarTxt(codigoRFID);
-    const codigoRFIDNormalizado = normalizarTextoImportarTxt(codigoRFID);
-
-    if (caravanaVisualOcho === caravanaOchoDigitos) {
-      return true;
-    }
-
-    if (codigoRFIDOcho === caravanaOchoDigitos) {
-      return true;
-    }
-
-    if (codigoRFIDNormalizado === codigoNormalizado) {
-      return true;
-    }
+  try {
+    guardarAnimales([...animales, nuevoAnimal]);
+  } catch {
+    registro.estado = "Alta no guardada";
+    registro.motivo = "No se pudo guardar el animal. Revisá el registro y volvé a intentar.";
+    return false;
   }
 
-  return false;
+  moverRegistroAEncontrados(registro, nuevoAnimal);
+  return true;
 }
 
 // Crea animal con datos mínimos desde el TXT.
@@ -453,7 +405,7 @@ function crearAnimalDesdeRegistroImportado(registro) {
     id: crypto.randomUUID(),
 
     caravanaVisual: registro.caravanaOchoDigitos || "",
-    codigoRFID: registro.codigoCompleto || "",
+    codigoRFID: registro.codigoCompleto.length > 8 ? registro.codigoCompleto : "",
 
     categoria: "Sin definir",
     sexo: "Sin definir",
@@ -471,21 +423,16 @@ function crearAnimalDesdeRegistroImportado(registro) {
 }
 
 // Mueve un registro desde no registrados a encontrados.
-function moverRegistroAEncontrados(registro, animal) {
+function moverRegistroAEncontrados(registro, animal, carenciasActivas) {
   quitarRegistroNoRegistradoDeMemoria(registro.id);
-
+  const carencia = carenciasActivas?.[obtenerClaveAnimalImportarTxt(animal)];
   registro.animal = animal;
   registro.encontrado = true;
-  registro.estado = "Registrado";
-
+  registro.estado = carencia ? "En carencia" : "Registrado";
+  registro.motivo = "";
+  registro.carencia = carencia || null;
+  if (carencia) resultadoImportacionTxt.enCarencia.push(registro);
   resultadoImportacionTxt.encontrados.push(registro);
-
-  for (let i = 0; i < resultadoImportacionTxt.lineas.length; i++) {
-    if (resultadoImportacionTxt.lineas[i].id === registro.id) {
-      resultadoImportacionTxt.lineas[i] = registro;
-      break;
-    }
-  }
 }
 
 // Elimina animal de esta importación.
@@ -545,35 +492,28 @@ function quitarRegistroDeLineasImportadas(idRegistro) {
   resultadoImportacionTxt.lineas = nuevasLineas;
 }
 
-// Busca un animal registrado por RFID completo o por los últimos 8 dígitos.
-function buscarAnimalImportado(codigoCompleto, caravanaOchoDigitos) {
-  const animales = obtenerAnimales();
-
-  const codigoNormalizado = normalizarTextoImportarTxt(codigoCompleto);
-
-  for (let i = 0; i < animales.length; i++) {
-    const animal = animales[i];
-
-    const caravanaVisual = animal.caravanaVisual ? animal.caravanaVisual.trim() : "";
-    const codigoRFID = animal.codigoRFID ? animal.codigoRFID.trim() : "";
-
-    const caravanaVisualNormalizada = normalizarTextoImportarTxt(caravanaVisual);
-    const codigoRFIDNormalizado = normalizarTextoImportarTxt(codigoRFID);
-
-    const caravanaVisualOcho = obtenerUltimosOchoDigitosImportarTxt(caravanaVisual);
-    const codigoRFIDOcho = obtenerUltimosOchoDigitosImportarTxt(codigoRFID);
-
-    if (
-      codigoRFIDNormalizado === codigoNormalizado ||
-      caravanaVisualNormalizada === codigoNormalizado ||
-      codigoRFIDOcho === caravanaOchoDigitos ||
-      caravanaVisualOcho === caravanaOchoDigitos
-    ) {
-      return animal;
-    }
+// Resuelve coincidencias exactas antes de buscar por los últimos ocho dígitos.
+function resolverIdentificacionImportarTxt(registro, animales, conflictosLocales) {
+  const codigo = normalizarTextoImportarTxt(registro.codigoCompleto);
+  const exactos = animales.filter(animal =>
+    [animal.codigoRFID, animal.caravanaVisual].some(valor => normalizarTextoImportarTxt(valor) === codigo)
+  );
+  const candidatos = exactos.length ? exactos : animales.filter(animal =>
+    [animal.codigoRFID, animal.caravanaVisual].some(valor => obtenerUltimosOchoDigitosImportarTxt(valor) === registro.caravanaOchoDigitos)
+  );
+  if (candidatos.length > 1) {
+    return { motivo: "La lectura coincide con más de un animal. Revisá el RFID y la caravana en el registro antes de volver a procesar el TXT." };
   }
-
-  return null;
+  const [animal] = candidatos;
+  if (conflictosLocales?.has(animal?.id)) {
+    return { motivo: "El animal tiene una identificación sin conciliar. Resolvé el conflicto en sincronización y volvé a procesar el TXT." };
+  }
+  // El prefijo del TXT preventivo representa una caravana abreviada.
+  // Un RFID numérico completo distinto del registrado requiere revisión.
+  if (animal && !exactos.length && /^\d{9,}$/.test(codigo) && /^\d{9,}$/.test(normalizarTextoImportarTxt(animal.codigoRFID))) {
+    return { motivo: "El sufijo coincide, pero el RFID completo es distinto al registrado. Revisá ambos códigos antes de importar." };
+  }
+  return { animal };
 }
 
 // Cambia entre pestañas.
@@ -610,7 +550,23 @@ function mostrarResultadosImportacionTxt() {
   actualizarContadoresImportarTxt();
   mostrarListaEncontradosImportarTxt();
   mostrarListaNoRegistradosImportarTxt();
+  mostrarIncidenciasImportarTxt();
   actualizarVistaPreviaImportarTxt();
+}
+
+function mostrarIncidenciasImportarTxt() {
+  const panel = document.getElementById("incidenciasImportarTxt");
+  const lista = document.getElementById("listaIncidenciasImportarTxt");
+  if (!panel || !lista) return;
+
+  const incidencias = resultadoImportacionTxt.lineas.filter(registro => registro.motivo);
+  panel.hidden = incidencias.length === 0;
+  actualizarTextoImportarTxt("totalIncidenciasImportarTxt", incidencias.length);
+  lista.innerHTML = incidencias.map(registro => `<li class="mb-2">
+    <strong>Línea ${registro.numeroLinea} · ${escaparTextoMvp(registro.estado)}</strong>
+    ${registro.codigoCompleto ? `<span>(${escaparTextoMvp(registro.codigoCompleto)})</span>` : ""}
+    <div>${escaparTextoMvp(registro.motivo)}</div>
+  </li>`).join("");
 }
 
 // Actualiza contadores.
@@ -687,7 +643,7 @@ function mostrarListaEncontradosImportarTxt() {
               </p>
 
               <p class="mb-0">
-                Liberación sanitaria: <strong>${formatearFechaImportarTxt(registro.carencia.fechaLiberacion)}</strong>
+                Liberación sanitaria: <strong>${escaparTextoMvp(formatearFechaImportarTxt(registro.carencia.fechaLiberacion))}</strong>
               </p>
             `
             : `
@@ -802,7 +758,8 @@ function actualizarVistaPreviaImportarTxt() {
       " | Fecha: " + (registro.fechaFormateada || "Sin dato") +
       " | Hora: " + (registro.horaFormateada || "Sin dato") +
       " | Guía: " + (registro.numeroGuia || "Sin dato") +
-      " | Estado: " + registro.estado
+      " | Estado: " + registro.estado +
+      (registro.motivo ? " | " + registro.motivo : "")
     );
   }
 
@@ -896,7 +853,7 @@ function normalizarContenidoParaFirmaTxt(contenido) {
 // Obtiene carencias activas agrupadas por animal.
 function obtenerCarenciasActivasImportarTxt() {
   const registros = obtenerSanidad();
-  const carenciasActivas = {};
+  const carenciasActivas = Object.create(null);
 
   for (let i = 0; i < registros.length; i++) {
     const registro = registros[i];
@@ -1046,11 +1003,11 @@ function mostrarMensajeImportarTxt(texto, tipo) {
 
   if (!mensaje) return;
 
-  mensaje.innerHTML = `
+  mensaje.innerHTML = texto ? `
     <div class="alert alert-${tipo} mb-0">
       ${escaparTextoMvp(texto)}
     </div>
-  `;
+  ` : "";
 }
 
 // Actualiza texto por id.
