@@ -1,3 +1,4 @@
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ const lineaB=lineaA.replace('91000001','91000002');
 
 function entorno() {
   const localStorage=memoria(),sessionStorage=memoria();
-  sessionStorage.setItem('ruraldata_sesion_productor_v2',JSON.stringify(perfil));
+
   const p=crearPersistencia({storage:localStorage,establecimientoId:'campo-qa'});
   for (const animal of [a,b]) p.recibir('animales',animal);
   const elementos=new Map();
@@ -33,6 +34,7 @@ function entorno() {
     document:{getElementById:id=>elementos.get(id),addEventListener(){},createElement:crearElemento},
     Date:class extends Date {constructor(...args){super(...(args.length?args:['2026-11-28T12:34:56']));}}});
   for (const archivo of ['storage','txt-snig']) vm.runInContext(readFileSync(new URL(`../js/${archivo}.js`,import.meta.url),'utf8'),c);
+  simularSesionVerificada(c, perfil);
   const descargas=[];
   c.descargarContenidoTxt=(contenido,nombre)=>descargas.push({contenido,nombre});
   const elemento=id=>elementos.get(id);

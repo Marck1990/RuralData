@@ -7,7 +7,7 @@
 const MOTIVO_LISTA_BLOQUEADA_TXT = "TXT bloqueado. Resolvé los impedimentos o quitá los animales bloqueados de la lista.";
 let verificandoDescargaTxt = false;
 
-document.addEventListener("DOMContentLoaded", function () {
+alCargarVistaPrivada(function () {
   inicializarTxtSnig();
   inicializarDatosCabeceraTxt();
 });

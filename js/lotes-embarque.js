@@ -5,7 +5,7 @@
 let loteEmbarqueActivoId = null;
 let verificandoExportacionLote = false;
 
-document.addEventListener("DOMContentLoaded", function () {
+alCargarVistaPrivada(function () {
     inicializarLotesEmbarque();
 });
 
@@ -174,7 +174,7 @@ function mostrarLotesEmbarque() {
             </h3>
 
             <p class="mb-1">
-              ${formatearFechaLoteEmbarque(lote.fecha)}
+              ${escaparTextoMvp(formatearFechaLoteEmbarque(lote.fecha))}
               ${lote.destino ? " · " + escaparHTMLLoteEmbarque(lote.destino) : ""}
             </p>
 
@@ -186,7 +186,7 @@ function mostrarLotesEmbarque() {
           <button
   type="button"
   class="btn btn-outline-success btn-sm"
-  onclick="seleccionarLoteEmbarque('${lote.id}')"
+  onclick="seleccionarLoteEmbarque(${argumentoEventoMvp(lote.id)})"
 >
   <i class="bi bi-folder2-open"></i>
   Abrir
@@ -416,11 +416,11 @@ function crearHtmlAnimalesLoteEmbarque(animalesLote, esApto) {
 
         <div class="embarque-animal-detalle">
           <span>
-            Orden: ${registro.ordenCarga || "-"}
+            Orden: ${escaparTextoMvp(registro.ordenCarga || "-")}
           </span>
 
           <span>
-            Lectura: ${formatearFechaHoraLoteEmbarque(registro.fechaLectura)}
+            Lectura: ${escaparTextoMvp(formatearFechaHoraLoteEmbarque(registro.fechaLectura))}
           </span>
         </div>
 
@@ -434,7 +434,7 @@ function crearHtmlAnimalesLoteEmbarque(animalesLote, esApto) {
   type="button"
   class="btn btn-outline-danger btn-sm"
   aria-label="Quitar ${escaparHTMLLoteEmbarque(registro.caravanaVisual || registro.codigoRFID || "animal")} del lote"
-  onclick="quitarAnimalDelLoteEmbarque('${registro.id}')"
+  onclick="quitarAnimalDelLoteEmbarque(${argumentoEventoMvp(registro.id)})"
 >
   <i class="bi bi-x-circle"></i>
   Quitar

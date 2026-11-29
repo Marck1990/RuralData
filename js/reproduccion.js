@@ -1,6 +1,6 @@
 // Manejo de reproducción, gestación y pariciones en RuralData.
 
-document.addEventListener("DOMContentLoaded", () => {
+alCargarVistaPrivada(() => {
   const formReproduccion = document.getElementById("formReproduccion");
 
   if (formReproduccion) {

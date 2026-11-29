@@ -1,7 +1,7 @@
 // Manejo del módulo sanitario de RuralData.
 // Permite controles comunes y tratamientos con carencia sanitaria.
 
-document.addEventListener("DOMContentLoaded", function () {
+alCargarVistaPrivada(function () {
   inicializarSanidad();
 });
 
@@ -149,7 +149,7 @@ function registrarControlSanitario(event) {
   if (tieneCarencia === "si") {
     diasCarencia = Number(diasCarenciaInput);
 
-    if (diasCarencia < 1 || isNaN(diasCarencia)) {
+    if (!Number.isSafeInteger(diasCarencia) || diasCarencia < 1) {
       mostrarMensajeSanidad(
         "Si el tratamiento tiene carencia, debe indicar al menos 1 día.",
         true
@@ -158,6 +158,10 @@ function registrarControlSanitario(event) {
     }
 
     fechaLiberacion = calcularFechaLiberacion(fechaAplicacion, diasCarencia);
+    if (!fechaLiberacion) {
+      mostrarMensajeSanidad("Revisá la fecha de aplicación y los días de carencia.", true);
+      return;
+    }
     estadoCarencia = obtenerEstadoCarencia(fechaLiberacion);
   }
 
@@ -194,8 +198,12 @@ function registrarControlSanitario(event) {
     fechaRegistro: new Date().toISOString()
   };
 
-  registros.push(nuevoRegistro);
-  guardarSanidad(registros);
+  try {
+    guardarSanidad([...registros, nuevoRegistro]);
+  } catch (error) {
+    mostrarMensajeSanidad(error.message || "No se pudo guardar el tratamiento.", true);
+    return;
+  }
 
   event.target.reset();
 
@@ -222,7 +230,8 @@ function identificarAnimalSanidad(identificacion) {
   const coincidencias = buscarCoincidenciasIdentificacionSanitaria(identificacion, animales);
   const [animal] = coincidencias;
   const ambiguo = Boolean(animal && (
-    coincidencias.length > 1 || !animal.id || animales.filter(item => item.id === animal.id).length !== 1
+    coincidencias.length > 1 || !animal.id || animales.filter(item => item.id === animal.id).length !== 1 ||
+    window.RuralDataMvp?.estadoIdentificaciones?.()?.conflictos?.has(animal.id)
   ));
   return { animal: ambiguo ? null : animal, ambiguo };
 }
@@ -288,12 +297,16 @@ function actualizarFechaLiberacionTexto() {
   const fechaAplicacion = fechaAplicacionInput.value;
   const diasCarencia = Number(diasCarenciaInput.value);
 
-  if (!fechaAplicacion || isNaN(diasCarencia) || diasCarencia < 1) {
+  if (!fechaAplicacion || !Number.isSafeInteger(diasCarencia) || diasCarencia < 1) {
     fechaLiberacionTexto.textContent = "-";
     return;
   }
 
   const fechaLiberacion = calcularFechaLiberacion(fechaAplicacion, diasCarencia);
+  if (!fechaLiberacion) {
+    fechaLiberacionTexto.textContent = "-";
+    return;
+  }
   const estado = obtenerEstadoCarencia(fechaLiberacion);
 
   fechaLiberacionTexto.textContent =
@@ -302,6 +315,9 @@ function actualizarFechaLiberacionTexto() {
 
 // Calcula fecha de liberación sumando días de carencia.
 function calcularFechaLiberacion(fechaAplicacion, diasCarencia) {
+  if (window.RuralDataMvp?.calcularLiberacionSanitaria) {
+    return window.RuralDataMvp.calcularLiberacionSanitaria(fechaAplicacion, diasCarencia);
+  }
   const fecha = obtenerFechaDesdeISO(fechaAplicacion);
   fecha.setDate(fecha.getDate() + diasCarencia);
 
@@ -390,7 +406,7 @@ function mostrarSanidadReciente() {
         </div>
 
         <p class="mb-1">
-          Aplicación: ${formatearFecha(registro.fechaAplicacion)}
+          Aplicación: ${escaparTextoMvp(formatearFecha(registro.fechaAplicacion))}
         </p>
 
         <p class="mb-1">
@@ -457,11 +473,11 @@ function mostrarAnimalesEnCarencia() {
         </p>
 
         <p class="mb-1">
-          Aplicación: ${formatearFecha(registro.fechaAplicacion)}
+          Aplicación: ${escaparTextoMvp(formatearFecha(registro.fechaAplicacion))}
         </p>
 
         <p class="mb-1">
-          Liberación: ${formatearFecha(registro.fechaLiberacion)}
+          Liberación: ${escaparTextoMvp(formatearFecha(registro.fechaLiberacion))}
         </p>
 
         <p class="mb-0">

@@ -1,4 +1,4 @@
-const CACHE_NAME = "ruraldata-cache-v66";
+const CACHE_NAME = "ruraldata-cache-v68";
 
 const ARCHIVOS_CACHE = [
   "./",

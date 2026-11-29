@@ -34,8 +34,8 @@ export function crearPersistencia({storage,establecimientoId,crearId=()=>crypto.
   }
   return {
     estado:leer,
-    listar(entidad) {
-      return Object.entries(leer().registros).filter(([k,r])=>JSON.parse(k)[0]===entidad && !r.eliminado_en).map(([,r])=>r);
+    listar(entidad,{incluirBajas=false}={}) {
+      return Object.entries(leer().registros).filter(([k,r])=>JSON.parse(k)[0]===entidad && (incluirBajas || !r.eliminado_en)).map(([,r])=>r);
     },
     cambiar(entidad,registro) {const e=leer(); const op=encolar(e,entidad,registro); guardar(e);return op;},
     guardarColeccion(entidad,registros) {

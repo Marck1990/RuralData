@@ -1,3 +1,4 @@
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,7 +19,7 @@ function memoria() {
 }
 
 function entorno({ localStorage = memoria(), sessionStorage = memoria() } = {}) {
-  sessionStorage.setItem('ruraldata_sesion_productor_v2', JSON.stringify(perfil));
+
   const p = crearPersistencia({ storage: localStorage, establecimientoId: perfil.establecimientoId, validarRegistro: prepararRegistro });
   const elementos = new Map();
   function elemento(id) {
@@ -39,6 +40,7 @@ function entorno({ localStorage = memoria(), sessionStorage = memoria() } = {}) 
   for (const archivo of ['storage', 'importar-txt']) {
     vm.runInContext(readFileSync(new URL(`../js/${archivo}.js`, import.meta.url), 'utf8'), c);
   }
+  simularSesionVerificada(c, perfil);
   return {
     c, p, api, elemento, localStorage, sessionStorage,
     analizar(lineas) {

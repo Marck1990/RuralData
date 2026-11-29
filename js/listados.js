@@ -4,7 +4,7 @@
 
 let filtroEstadoAnimales = "todos";
 
-document.addEventListener("DOMContentLoaded", function () {
+alCargarVistaPrivada(function () {
   inicializarListadoAnimales();
   inicializarListadoControles();
   inicializarDatosCabeceraListados();
@@ -217,7 +217,7 @@ function mostrarListadoAnimales() {
         <button
           type="button"
           class="animal-linea-icon-btn"
-          onclick="desplegarFichaAnimalListado('${animal.id}')"
+          onclick="desplegarFichaAnimalListado(${argumentoEventoMvp(animal.id)})"
           title="Ver ficha"
         >
           <i class="bi bi-file-earmark-text"></i>
@@ -235,7 +235,7 @@ function mostrarListadoAnimales() {
         <button
           type="button"
           class="animal-linea-peso-btn"
-          onclick="desplegarPesajesAnimalListado('${animal.id}')"
+          onclick="desplegarPesajesAnimalListado(${argumentoEventoMvp(animal.id)})"
           title="Pesajes del animal"
         >
           ${escaparHTMLListado(textoPeso)}
@@ -248,12 +248,12 @@ function mostrarListadoAnimales() {
       </div>
 
       <section
-        id="fichaAnimalListado_${animal.id}"
+        id="fichaAnimalListado_${escaparTextoMvp(animal.id)}"
         class="d-none animal-ficha-listado"
       ></section>
 
       <section
-        id="pesajesAnimalListado_${animal.id}"
+        id="pesajesAnimalListado_${escaparTextoMvp(animal.id)}"
         class="d-none animal-ficha-listado"
       ></section>
     `;
@@ -394,35 +394,35 @@ function desplegarFichaAnimalListado(idAnimal) {
           <button
             type="button"
             class="btn btn-outline-secondary btn-sm"
-            onclick="replegarFichaAnimalListado('${idAnimal}')"
+            onclick="replegarFichaAnimalListado(${argumentoEventoMvp(idAnimal)})"
           >
             Replegar
           </button>
         </div>
 
-        <form id="formEditarAnimalListado_${idAnimal}" class="d-grid gap-3">
+        <form id="formEditarAnimalListado_${escaparTextoMvp(idAnimal)}" class="d-grid gap-3">
 
           <div>
-            <label for="editarCaravanaVisual_${idAnimal}" class="form-label">
+            <label for="editarCaravanaVisual_${escaparTextoMvp(idAnimal)}" class="form-label">
               Caravana visual
             </label>
 
             <input
               type="text"
-              id="editarCaravanaVisual_${idAnimal}"
+              id="editarCaravanaVisual_${escaparTextoMvp(idAnimal)}"
               class="form-control"
               value="${escaparAttrListado(animal.caravanaVisual || "")}"
             />
           </div>
 
           <div>
-            <label for="editarCodigoRFID_${idAnimal}" class="form-label">
+            <label for="editarCodigoRFID_${escaparTextoMvp(idAnimal)}" class="form-label">
               Código RFID
             </label>
 
             <input
               type="text"
-              id="editarCodigoRFID_${idAnimal}"
+              id="editarCodigoRFID_${escaparTextoMvp(idAnimal)}"
               class="form-control"
               value="${escaparAttrListado(animal.codigoRFID || "")}"
             />
@@ -431,21 +431,21 @@ function desplegarFichaAnimalListado(idAnimal) {
           <div class="row g-3">
 
             <div class="col-12 col-md-6">
-              <label for="editarCategoriaAnimal_${idAnimal}" class="form-label">
+              <label for="editarCategoriaAnimal_${escaparTextoMvp(idAnimal)}" class="form-label">
                 Categoría
               </label>
 
-              <select id="editarCategoriaAnimal_${idAnimal}" class="form-select">
+              <select id="editarCategoriaAnimal_${escaparTextoMvp(idAnimal)}" class="form-select">
                 ${crearOpcionesCategoriaAnimalListado(animal.categoria)}
               </select>
             </div>
 
             <div class="col-12 col-md-6">
-              <label for="editarSexoAnimal_${idAnimal}" class="form-label">
+              <label for="editarSexoAnimal_${escaparTextoMvp(idAnimal)}" class="form-label">
                 Sexo
               </label>
 
-              <select id="editarSexoAnimal_${idAnimal}" class="form-select">
+              <select id="editarSexoAnimal_${escaparTextoMvp(idAnimal)}" class="form-select">
                 ${crearOpcionesSexoAnimalListado(animal.sexo)}
               </select>
             </div>
@@ -455,13 +455,13 @@ function desplegarFichaAnimalListado(idAnimal) {
           <div class="row g-3">
 
             <div class="col-12 col-md-6">
-              <label for="editarRazaAnimal_${idAnimal}" class="form-label">
+              <label for="editarRazaAnimal_${escaparTextoMvp(idAnimal)}" class="form-label">
                 Raza
               </label>
 
               <input
                 type="text"
-                id="editarRazaAnimal_${idAnimal}"
+                id="editarRazaAnimal_${escaparTextoMvp(idAnimal)}"
                 class="form-control"
                 value="${escaparAttrListado(animal.raza || "")}"
                 placeholder="Ej: Hereford, Aberdeen Angus"
@@ -469,13 +469,13 @@ function desplegarFichaAnimalListado(idAnimal) {
             </div>
 
             <div class="col-12 col-md-6">
-              <label for="editarFechaNacimientoAnimal_${idAnimal}" class="form-label">
+              <label for="editarFechaNacimientoAnimal_${escaparTextoMvp(idAnimal)}" class="form-label">
                 Fecha de nacimiento
               </label>
 
               <input
                 type="date"
-                id="editarFechaNacimientoAnimal_${idAnimal}"
+                id="editarFechaNacimientoAnimal_${escaparTextoMvp(idAnimal)}"
                 class="form-control"
                 value="${escaparAttrListado(animal.fechaNacimiento || "")}"
               />
@@ -486,13 +486,13 @@ function desplegarFichaAnimalListado(idAnimal) {
           <div class="row g-3">
 
             <div class="col-12 col-md-6">
-              <label for="editarPropietarioAnimal_${idAnimal}" class="form-label">
+              <label for="editarPropietarioAnimal_${escaparTextoMvp(idAnimal)}" class="form-label">
                 Propietario
               </label>
 
               <input
                 type="text"
-                id="editarPropietarioAnimal_${idAnimal}"
+                id="editarPropietarioAnimal_${escaparTextoMvp(idAnimal)}"
                 class="form-control"
                 value="${escaparAttrListado(animal.propietario || "")}"
                 placeholder="Pendiente SNIG"
@@ -500,13 +500,13 @@ function desplegarFichaAnimalListado(idAnimal) {
             </div>
 
             <div class="col-12 col-md-6">
-              <label for="editarCampoAnimal_${idAnimal}" class="form-label">
+              <label for="editarCampoAnimal_${escaparTextoMvp(idAnimal)}" class="form-label">
                 Campo / establecimiento
               </label>
 
               <input
                 type="text"
-                id="editarCampoAnimal_${idAnimal}"
+                id="editarCampoAnimal_${escaparTextoMvp(idAnimal)}"
                 class="form-control"
                 value="${escaparAttrListado(animal.campo || "")}"
                 placeholder="Ej: San Jorge"
@@ -516,12 +516,12 @@ function desplegarFichaAnimalListado(idAnimal) {
           </div>
 
           <div>
-            <label for="editarObservacionesAnimal_${idAnimal}" class="form-label">
+            <label for="editarObservacionesAnimal_${escaparTextoMvp(idAnimal)}" class="form-label">
               Observaciones
             </label>
 
             <textarea
-              id="editarObservacionesAnimal_${idAnimal}"
+              id="editarObservacionesAnimal_${escaparTextoMvp(idAnimal)}"
               class="form-control"
               rows="3"
               placeholder="Observaciones generales"
@@ -660,7 +660,7 @@ function crearPanelPesajesAnimalListado(animal) {
       <div class="pesaje-ultimo-card mb-3">
         <span>Último pesaje</span>
         <strong>${formatearPesoListado(ultimoPesaje.pesoKg)}</strong>
-        <small>${formatearFechaListado(ultimoPesaje.fecha)}</small>
+        <small>${escaparTextoMvp(formatearFechaListado(ultimoPesaje.fecha))}</small>
       </div>
     `;
   }
@@ -687,7 +687,7 @@ function crearPanelPesajesAnimalListado(animal) {
           <button
             type="button"
             class="btn btn-outline-secondary btn-sm"
-            onclick="replegarPesajesAnimalListado('${animal.id}')"
+            onclick="replegarPesajesAnimalListado(${argumentoEventoMvp(animal.id)})"
           >
             Replegar
           </button>
@@ -695,27 +695,27 @@ function crearPanelPesajesAnimalListado(animal) {
 
         ${bloqueUltimo}
 
-        <div id="mensajePesajeAnimalListado_${animal.id}" class="mb-3"></div>
+        <div id="mensajePesajeAnimalListado_${escaparTextoMvp(animal.id)}" class="mb-3"></div>
 
-        <form id="formPesajeAnimalListado_${animal.id}" class="card pesaje-form-card mb-4">
+        <form id="formPesajeAnimalListado_${escaparTextoMvp(animal.id)}" class="card pesaje-form-card mb-4">
           <div class="card-body">
 
-            <input type="hidden" id="pesajeEditando_${animal.id}" value="" />
+            <input type="hidden" id="pesajeEditando_${escaparTextoMvp(animal.id)}" value="" />
 
-            <h3 class="h6 mb-3" id="tituloFormPesaje_${animal.id}">
+            <h3 class="h6 mb-3" id="tituloFormPesaje_${escaparTextoMvp(animal.id)}">
               Agregar pesaje
             </h3>
 
             <div class="row g-3">
 
               <div class="col-12 col-md-4">
-                <label for="fechaPesaje_${animal.id}" class="form-label">
+                <label for="fechaPesaje_${escaparTextoMvp(animal.id)}" class="form-label">
                   Fecha
                 </label>
 
                 <input
                   type="date"
-                  id="fechaPesaje_${animal.id}"
+                  id="fechaPesaje_${escaparTextoMvp(animal.id)}"
                   class="form-control"
                   value="${obtenerFechaHoyListado()}"
                   required
@@ -723,13 +723,13 @@ function crearPanelPesajesAnimalListado(animal) {
               </div>
 
               <div class="col-12 col-md-4">
-                <label for="pesoKg_${animal.id}" class="form-label">
+                <label for="pesoKg_${escaparTextoMvp(animal.id)}" class="form-label">
                   Peso en kg
                 </label>
 
                 <input
                   type="number"
-                  id="pesoKg_${animal.id}"
+                  id="pesoKg_${escaparTextoMvp(animal.id)}"
                   class="form-control"
                   min="1"
                   step="0.1"
@@ -739,13 +739,13 @@ function crearPanelPesajesAnimalListado(animal) {
               </div>
 
               <div class="col-12 col-md-4">
-                <label for="observacionPesaje_${animal.id}" class="form-label">
+                <label for="observacionPesaje_${escaparTextoMvp(animal.id)}" class="form-label">
                   Observación
                 </label>
 
                 <input
                   type="text"
-                  id="observacionPesaje_${animal.id}"
+                  id="observacionPesaje_${escaparTextoMvp(animal.id)}"
                   class="form-control"
                   placeholder="Opcional"
                 />
@@ -756,7 +756,7 @@ function crearPanelPesajesAnimalListado(animal) {
             <div class="d-flex flex-wrap gap-2 mt-3">
               <button
                 type="submit"
-                id="btnGuardarPesaje_${animal.id}"
+                id="btnGuardarPesaje_${escaparTextoMvp(animal.id)}"
                 class="btn btn-success"
               >
                 Guardar pesaje
@@ -764,9 +764,9 @@ function crearPanelPesajesAnimalListado(animal) {
 
               <button
                 type="button"
-                id="btnCancelarEdicionPesaje_${animal.id}"
+                id="btnCancelarEdicionPesaje_${escaparTextoMvp(animal.id)}"
                 class="btn btn-outline-secondary d-none"
-                onclick="cancelarEdicionPesajeListado('${animal.id}')"
+                onclick="cancelarEdicionPesajeListado(${argumentoEventoMvp(animal.id)})"
               >
                 Cancelar edición
               </button>
@@ -816,7 +816,7 @@ function crearBloqueHistorialPesajesListado(idAnimal, pesajes) {
         <button
           type="button"
           class="pesaje-historial-delete-btn"
-          onclick="eliminarPesajeAnimalListado('${idAnimal}', '${pesaje.id}')"
+          onclick="eliminarPesajeAnimalListado(${argumentoEventoMvp(idAnimal)}, ${argumentoEventoMvp(pesaje.id)})"
           title="Eliminar pesaje"
           aria-label="Eliminar pesaje"
         >
@@ -826,7 +826,7 @@ function crearBloqueHistorialPesajesListado(idAnimal, pesajes) {
         <div class="pesaje-historial-contenido">
           <div class="pesaje-historial-linea-principal">
             <strong>${formatearPesoListado(pesaje.pesoKg)}</strong>
-            <span>${formatearFechaListado(pesaje.fecha)}</span>
+            <span>${escaparTextoMvp(formatearFechaListado(pesaje.fecha))}</span>
           </div>
 
           <div class="pesaje-historial-observacion" title="${escaparAttrListado(pesaje.observaciones || "Sin observación")}">
@@ -1107,7 +1107,7 @@ function mostrarMensajePesajeListado(idAnimal, texto, tipo) {
 
   contenedor.innerHTML = `
     <div class="alert alert-${tipo} mb-0">
-      ${texto}
+      ${escaparTextoMvp(texto)}
     </div>
   `;
 }
@@ -1507,11 +1507,11 @@ function inicializarListadoControles() {
         </p>
 
         <p class="mb-1">
-          Aplicación: ${formatearFechaListado(registro.fechaAplicacion)}
+          Aplicación: ${escaparTextoMvp(formatearFechaListado(registro.fechaAplicacion))}
         </p>
 
         <p class="mb-0">
-          Liberación: ${registro.fechaLiberacion ? formatearFechaListado(registro.fechaLiberacion) : "No aplica"}
+          Liberación: ${registro.fechaLiberacion ? escaparTextoMvp(formatearFechaListado(registro.fechaLiberacion)) : "No aplica"}
         </p>
       </div>
     `;

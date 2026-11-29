@@ -4,8 +4,8 @@
 const STORAGE_KEYS = {
   animales: "ruraldata_animales",
   sanidad: "ruraldata_sanidad",
-  usuarios: "ruraldata_usuarios",
-  sesion: "ruraldata_sesion_productor_v2",
+  sesion: "ruraldata_sesion_pestana_v3",
+  cierreRemoto: "ruraldata_cierre_remoto_pendiente_v1",
   reproduccion: "ruraldata_reproduccion",
   pesajes: "ruraldata_pesajes",
   lotesEmbarque: "ruraldata_lotes_embarque",
@@ -14,6 +14,7 @@ const STORAGE_KEYS = {
 
 // Obtiene datos desde localStorage.
 function obtenerDatos(clave) {
+  asegurarClaveDelEstablecimiento(clave);
   const datos = localStorage.getItem(clave);
 
   return datos ? JSON.parse(datos) : [];
@@ -21,6 +22,7 @@ function obtenerDatos(clave) {
 
 // Guarda datos en localStorage.
 function guardarDatos(clave, datos) {
+  asegurarClaveDelEstablecimiento(clave);
   asegurarEscrituraLocalMvp();
   localStorage.setItem(clave, JSON.stringify(datos));
 }
@@ -42,38 +44,43 @@ function argumentoEventoMvp(valor) {
   return escaparTextoMvp(JSON.stringify(String(valor ?? '')));
 }
 
-// Obtiene la sesión activa.
+let sesionVerificada = null;
+let revisionSesion = null;
+const COOKIE_CONTEXTO_SESION = '__Host-ruraldata-contexto';
+const PREFIJO_PESTANA_SESION = 'ruraldata-sesion:';
+
+function leerRevisionSesion() {
+  try {
+    return (document.cookie || '').split(';').map(cookie => cookie.trim())
+      .find(cookie => cookie.startsWith(COOKIE_CONTEXTO_SESION + '='))?.slice(COOKIE_CONTEXTO_SESION.length + 1) ?? null;
+  } catch { return null; }
+}
+
+function leerMarcadorCierre() {
+  try { return localStorage.getItem(STORAGE_KEYS.cierreRemoto); }
+  catch { return null; }
+}
+
 function obtenerSesion() {
-  const sesion = sessionStorage.getItem(STORAGE_KEYS.sesion);
-  if (sesion !== null) return JSON.parse(sesion);
-  // Reabrir offline conserva solo la última cuenta confirmada en este navegador.
-  // Al copiarla a sessionStorage, otra pestaña que inicia sesión no la sustituye.
-  const anterior = localStorage.getItem('ruraldata_contexto_offline_v2');
-  if (!anterior) return null;
-  const perfil = JSON.parse(anterior);
-  if (!perfil?.autenticacionMvp || !perfil.id || !perfil.establecimientoId) return null;
-  sessionStorage.setItem(STORAGE_KEYS.sesion, JSON.stringify(perfil));
-  return perfil;
+  if (!sesionVerificada || leerMarcadorCierre() || revisionSesion !== leerRevisionSesion()) return null;
+  return sesionVerificada;
 }
 
-// Guarda la sesión activa.
-function guardarSesion(usuario) {
-  localStorage.setItem('ruraldata_contexto_offline_v2', JSON.stringify(usuario));
-  sessionStorage.setItem(STORAGE_KEYS.sesion, JSON.stringify(usuario));
-}
-
-// Cierra la sesión activa.
 function cerrarSesionLocal() {
-  const actual = obtenerSesion();
-  const ultimo = JSON.parse(localStorage.getItem('ruraldata_contexto_offline_v2') || 'null');
-  if (actual?.id === ultimo?.id && actual?.establecimientoId === ultimo?.establecimientoId) {
-    localStorage.removeItem('ruraldata_contexto_offline_v2');
-  }
-  // Un null explícito evita que esta pestaña adopte otra cuenta al salir.
-  sessionStorage.setItem(STORAGE_KEYS.sesion, 'null');
-  if (actual) localStorage.setItem('ruraldata_cierre_sesion_v2', JSON.stringify({
-    id:actual.id,establecimientoId:actual.establecimientoId,fecha:Date.now()
-  }));
+  sesionVerificada = null;
+  revisionSesion = null;
+  try { sessionStorage.removeItem(STORAGE_KEYS.sesion); }
+  catch { /* El estado de este documento ya quedó invalidado. */ }
+  if (typeof window !== 'undefined' && window.name?.startsWith(PREFIJO_PESTANA_SESION)) window.name = '';
+}
+
+function alCargarVistaPrivada(inicializar) {
+  document.addEventListener('DOMContentLoaded', () => {
+    if (obtenerSesion()) return inicializar();
+    if (typeof verificarSesionActual === 'function') {
+      void verificarSesionActual().then(() => { if (obtenerSesion()) inicializar(); });
+    }
+  });
 }
 
 // Espacio local de la cuenta y establecimiento, sin alias elegidos por cliente.
@@ -93,9 +100,18 @@ function obtenerClavePorEstablecimiento(claveBase) {
   return claveBase + "_" + establecimientoId;
 }
 
+function asegurarClaveDelEstablecimiento(clave) {
+  const espacio = obtenerEstablecimientoActivo();
+  const bases = [STORAGE_KEYS.animales, STORAGE_KEYS.sanidad, STORAGE_KEYS.reproduccion,
+    STORAGE_KEYS.pesajes, STORAGE_KEYS.lotesEmbarque, STORAGE_KEYS.animalesLotesEmbarque];
+  if (!bases.some(base => clave === base + '_' + espacio)) {
+    throw new Error('Los datos solicitados no pertenecen al establecimiento activo');
+  }
+}
+
 // Animales separados por establecimiento.
-function obtenerAnimales() {
-  if (obtenerSesion()?.autenticacionMvp) return window.RuralDataMvp.listar('animales');
+function obtenerAnimales(opciones) {
+  if (obtenerSesion()?.autenticacionMvp) return window.RuralDataMvp.listar('animales', opciones);
   return obtenerDatos(obtenerClavePorEstablecimiento(STORAGE_KEYS.animales));
 }
 
@@ -188,46 +204,54 @@ function guardarAnimalesLotesEmbarque(animalesLotes) {
   guardarDatos(clave, animalesLotes);
 }
 
-// Usuarios generales del sistema local.
-function obtenerUsuarios() {
-  return obtenerDatos(STORAGE_KEYS.usuarios);
-}
-
-function guardarUsuarios(usuarios) {
-  guardarDatos(STORAGE_KEYS.usuarios, usuarios);
-}
-
 const MOTIVO_IDENTIDAD_SANITARIA = "Identificación ambigua o contradictoria. Verificá el ID, RFID y la caravana.";
 const MOTIVO_CARENCIA_INCOMPLETA = "Datos sanitarios incompletos. Verificá la fecha de liberación.";
 const MOTIVO_SANIDAD_NO_VERIFICADA = "Aptitud no verificable. Sincronizá Sanidad y revisá los cambios o conflictos pendientes.";
+const MOTIVO_IDENTIDAD_EN_CONFLICTO = "Identificación sin conciliar. Resolvé el conflicto del animal en sincronización.";
+const MOTIVO_IDENTIDAD_PENDIENTE = "Identificación pendiente de confirmación. Sincronizá los cambios de este animal.";
 
 function normalizarIdentificadorSanitario(valor) {
   return String(valor ?? "").trim().toLowerCase().replace(/\s+/g, "");
 }
 
+function claveRfidIdentificacion(valor) {
+  if (typeof valor !== "string") return "";
+  const texto = valor.trim().toLowerCase();
+  return /^a0000000(8580000[0-9]{8})$/.exec(texto)?.[1] ?? texto;
+}
+
 function buscarCoincidenciasIdentificacionSanitaria(identificacion, animales, buscarPorSufijo) {
   const clave = normalizarIdentificadorSanitario(identificacion);
   if (!clave) return [];
+  const rfid = claveRfidIdentificacion(identificacion);
   const exactas = animales.filter(animal =>
-    [animal.codigoRFID, animal.caravanaVisual].some(valor => normalizarIdentificadorSanitario(valor) === clave)
-  );
+    normalizarIdentificadorSanitario(animal.caravanaVisual) === clave ||
+    claveRfidIdentificacion(animal.codigoRFID) === rfid);
   if (!buscarPorSufijo || (exactas.length && clave.length !== 8)) return exactas;
   return [...new Set([...exactas, ...animales.filter(buscarPorSufijo)])];
+}
+
+function buscarCoincidenciasFichaAnimal(identificacion, animales) {
+  const exactas = buscarCoincidenciasIdentificacionSanitaria(identificacion, animales);
+  if (exactas.length) return exactas;
+  const lectura = normalizarIdentificadorSanitario(identificacion);
+  if (!/^[0-9]{8}$/.test(lectura)) return [];
+  return animales.filter(animal => claveRfidIdentificacion(animal.codigoRFID).slice(-8) === lectura);
 }
 
 function resolverAsociacionSanitaria(registro, animales) {
   const tieneId = registro.animalId != null && registro.animalId !== "";
   const porId = tieneId ? animales.filter(animal => animal.id === registro.animalId) : [];
-  const rfid = normalizarIdentificadorSanitario(registro.codigoRFID);
+  const rfid = claveRfidIdentificacion(registro.codigoRFID);
   const caravana = normalizarIdentificadorSanitario(registro.caravanaVisual);
-  const porRfid = rfid ? animales.filter(animal => normalizarIdentificadorSanitario(animal.codigoRFID) === rfid) : [];
+  const porRfid = rfid ? animales.filter(animal => claveRfidIdentificacion(animal.codigoRFID) === rfid) : [];
   const porCaravana = caravana ? animales.filter(animal => normalizarIdentificadorSanitario(animal.caravanaVisual) === caravana) : [];
   const porLectura = buscarCoincidenciasIdentificacionSanitaria(registro.identificacion, animales);
 
   const grupos = [porId, porRfid, porCaravana, porLectura];
   const candidatos = [...new Set(grupos.flat())];
   const lecturaRfid = porLectura.length === 1 &&
-    normalizarIdentificadorSanitario(porLectura[0].codigoRFID) === normalizarIdentificadorSanitario(registro.identificacion);
+    claveRfidIdentificacion(porLectura[0].codigoRFID) === claveRfidIdentificacion(registro.identificacion);
   let principal = porLectura;
   if (tieneId) principal = porId;
   else if (rfid) principal = porRfid;
@@ -249,8 +273,15 @@ function obtenerBloqueosSanitariosMvp(animales = obtenerAnimales(), verificarRem
     return fecha.getFullYear()===a && fecha.getMonth()===m-1 && fecha.getDate()===d ? fecha : null;
   };
   const cantidadesPorId = new Map();
+  const cantidadesPorRfid = new Map();
+  const cantidadesPorLectura = new Map();
   for (const animal of animales) {
     cantidadesPorId.set(animal.id, (cantidadesPorId.get(animal.id) || 0) + 1);
+    const rfid = claveRfidIdentificacion(animal.codigoRFID);
+    if (rfid) cantidadesPorRfid.set(rfid, (cantidadesPorRfid.get(rfid) || 0) + 1);
+    for (const lectura of new Set([rfid, normalizarIdentificadorSanitario(animal.caravanaVisual)])) {
+      if (lectura) cantidadesPorLectura.set(lectura, (cantidadesPorLectura.get(lectura) || 0) + 1);
+    }
   }
   for (const animal of animales) {
     if (!animal.id || cantidadesPorId.get(animal.id) !== 1) {
@@ -261,7 +292,8 @@ function obtenerBloqueosSanitariosMvp(animales = obtenerAnimales(), verificarRem
   for (const registro of obtenerSanidad()) {
     const tieneCarencia = registro.tieneCarencia === true || Number(registro.diasCarencia)>0 || Boolean(registro.fechaLiberacion);
     const fecha = fechaValida(registro.fechaLiberacion);
-    const incompleto = (tieneCarencia && !fecha) ||
+    const problema = window.RuralDataMvp?.problemaCarenciaSanitaria?.(registro);
+    const incompleto = Boolean(problema) || (tieneCarencia && !fecha) ||
       (registro.tieneCarencia !== false && !tieneCarencia);
     if (!incompleto && (!tieneCarencia || fecha<=hoy)) continue;
     const { animal, candidatos } = resolverAsociacionSanitaria(registro, animales);
@@ -275,11 +307,27 @@ function obtenerBloqueosSanitariosMvp(animales = obtenerAnimales(), verificarRem
     const anterior = bloqueos[animal.id];
     if (!anterior || (!anterior.motivoPreventivo && (incompleto || registro.fechaLiberacion > anterior.fechaLiberacion))) {
       bloqueos[animal.id] = incompleto
-        ? { datosIncompletos: true, motivoPreventivo: MOTIVO_CARENCIA_INCOMPLETA }
+        ? { ...registro, datosIncompletos: true,
+          motivoPreventivo: problema ? "Tratamiento " + (registro.producto || registro.id) + ": " + problema.mensaje + "." : MOTIVO_CARENCIA_INCOMPLETA }
         : registro;
     }
   }
   if (verificarRemoto) {
+    const confirmaciones = window.RuralDataMvp?.estadoIdentificaciones?.();
+    for (const animal of animales) {
+      const rfid = claveRfidIdentificacion(animal.codigoRFID);
+      const caravana = normalizarIdentificadorSanitario(animal.caravanaVisual);
+      let motivoPreventivo;
+      if (animal.eliminado_en) motivoPreventivo = "Animal dado de baja. Su historial sigue disponible para consulta.";
+      else if (normalizarIdentificadorSanitario(animal.estado) === "fallecido") motivoPreventivo = "Animal fallecido. No puede embarcarse.";
+      else if (confirmaciones?.conflictos?.has(animal.id)) motivoPreventivo = MOTIVO_IDENTIDAD_EN_CONFLICTO;
+      else if (confirmaciones?.pendientes?.has(animal.id)) motivoPreventivo = MOTIVO_IDENTIDAD_PENDIENTE;
+      else if ((!rfid && !caravana) || cantidadesPorRfid.get(rfid) > 1 ||
+          (!rfid && cantidadesPorLectura.get(caravana) !== 1)) {
+        motivoPreventivo = MOTIVO_IDENTIDAD_SANITARIA;
+      }
+      if (motivoPreventivo) bloqueos[animal.id] = { motivoPreventivo };
+    }
     for (const id of window.RuralDataMvp?.animalesConCorreccionPendiente?.() ?? []) {
       bloqueos[id] ??= { motivoPreventivo: 'Aptitud no verificable. Corregí y sincronizá los datos de este animal.', aptitudNoVerificable: true };
     }

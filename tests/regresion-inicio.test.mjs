@@ -1,25 +1,27 @@
-﻿import test from 'node:test';
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { crearPersistencia } from '../js/persistencia-mvp.js';
 import { espacioProductor } from '../js/identidad-mvp.js';
-import { DatosInvalidos, modelos, prepararRegistro } from '../js/modelos-mvp.js';
+import { calcularLiberacionSanitaria, DatosInvalidos, modelos, prepararRegistro, problemaCarenciaSanitaria } from '../js/modelos-mvp.js';
 import { memoria } from './helpers.mjs';
 
 const fuente=n=>readFileSync(new URL('../js/'+n+'.js',import.meta.url),'utf8');
 const ana={id:'ana',establecimientoId:'campo-a',nombre:'Ana QA',autenticacionMvp:true};
 const animal={id:'uno',caravanaVisual:'1111',codigoRFID:'000001',categoria:'Ternero',raza:'Hereford'};
 function entorno(localStorage=memoria(),perfil=ana) {
-  const sessionStorage=memoria();sessionStorage.setItem('ruraldata_sesion_productor_v2',JSON.stringify(perfil));
+  const sessionStorage=memoria();
   const eventos=new EventTarget(),elementos=new Map();
   for(const id of ['listaAnimales','totalAnimalesListado','totalAnimalesCompletos','totalAnimalesPendientes','totalAnimalesCarencia','filtroListadoAnimales','usuarioActivo'])elementos.set(id,{value:'',textContent:'0',innerHTML:'',addEventListener(){},appendChild(){}});
   const document={addEventListener:eventos.addEventListener.bind(eventos),dispatchEvent:eventos.dispatchEvent.bind(eventos),getElementById:id=>elementos.get(id)||null,querySelector:()=>null,createElement:()=>({})};
   const window={location:{pathname:'/index.html'},addEventListener(){}};
-  const c=vm.createContext({localStorage,sessionStorage,window,document,Event,crypto:webcrypto,console,setTimeout(){},setInterval(){},navigator:{locks:{request:async(n,o,fn)=>fn({})}},crearPersistencia,espacioProductor,DatosInvalidos,modelos,prepararRegistro,
+  const c=vm.createContext({localStorage,sessionStorage,window,document,Event,crypto:webcrypto,console,setTimeout(){},setInterval(){},navigator:{locks:{request:async(n,o,fn)=>fn({})}},crearPersistencia,espacioProductor,DatosInvalidos,modelos,prepararRegistro,calcularLiberacionSanitaria,problemaCarenciaSanitaria,
     crearSincronizador:({persistencia})=>({async sincronizar(){if(c.remoto)persistencia.recibir('animales',c.remoto);}})});
   for(const n of ['storage','listados','auth'])vm.runInContext(fuente(n),c);
+  simularSesionVerificada(c, perfil);
   const iniciar=()=>vm.runInContext('(async()=>{'+fuente('integracion-mvp').replace(/^import .*;\r?\n/gm,'')+'})()',c);
   const cache=crearPersistencia({storage:localStorage,establecimientoId:espacioProductor(perfil)});
   return {c,elementos,cache,iniciar,localStorage};
@@ -75,7 +77,7 @@ test('se puede leer offline mientras Web Locks resuelve y el alta espera el perm
   assert.equal(total(e),2);
 });
 
-test('carga inicial espera persistencia; F5 restaura contadores sin interacción ni red',async()=>{
+test('después de verificar la sesión, la carga inicial y F5 restauran contadores sin esperar la sincronización',async()=>{
   const e=entorno();e.cache.guardarColeccion('animales',[animal]);
   const cargando=e.c.inicializarListadoAnimales();
   await e.iniciar();await cargando;assert.equal(total(e),1);
@@ -116,7 +118,7 @@ test('login usa nombre del perfil validado y no el contexto de otra cuenta; esca
   await e.c.iniciarSesion({preventDefault(){}});
   e.c.localStorage.setItem('ruraldata_contexto_offline_v2',JSON.stringify({...ana,id:'otro',nombre:'Otra cuenta'}));
   e.c.mostrarUsuarioActivo();assert.match(e.elementos.get('usuarioActivo').innerHTML,/<strong>Ana QA<\/strong>/);assert.doesNotMatch(e.elementos.get('usuarioActivo').innerHTML,/Otra cuenta/);
-  e.c.guardarSesion({...ana,nombre:'<img src=x>'});e.c.mostrarUsuarioActivo();assert.match(e.elementos.get('usuarioActivo').innerHTML,/&lt;img src=x&gt;/);
+  simularSesionVerificada(e.c,{...ana,nombre:'<img src=x>'});e.c.mostrarUsuarioActivo();assert.match(e.elementos.get('usuarioActivo').innerHTML,/&lt;img src=x&gt;/);
 });
 
 test('el panel conserva el motivo, permite corregir y muestra pendiente hasta confirmar',async()=>{

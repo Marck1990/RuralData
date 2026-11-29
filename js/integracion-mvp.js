@@ -1,36 +1,33 @@
 import { crearPersistencia } from './persistencia-mvp.js';
 import { crearSincronizador } from './sincronizador-mvp.js';
 import { espacioProductor } from './identidad-mvp.js';
-import { DatosInvalidos, modelos, prepararRegistro } from './modelos-mvp.js';
+import { calcularLiberacionSanitaria, DatosInvalidos, modelos, prepararRegistro, problemaCarenciaSanitaria } from './modelos-mvp.js';
 window.espacioProductorMvp=espacioProductor;
 
 let persistencia,espacio,escritor=false,sincronizador,estadoActual='pendiente',firmaRechazos;
 let cerrarLock, resolverInicio, paginaActiva=true;
 const inicio = new Promise(resolve=>{resolverInicio=resolve;});
-// La lectura local está disponible al cargar el módulo. El lock solo habilita escrituras.
-const perfilInicial=obtenerSesion();
-const paginaPublica=document.getElementById('formLogin') || document.getElementById('formRegistroUsuario');
-const nombreLock=!paginaPublica && perfilInicial?.autenticacionMvp ? 'ruraldata-mvp-'+espacioProductor(perfilInicial) : null;
-const lockListo = navigator.locks && nombreLock ? navigator.locks.request(nombreLock,{ifAvailable:true},async lock=>{
-  escritor=!!lock && paginaActiva;
-  resolverInicio();
-  if(escritor)await new Promise(resolve=>{cerrarLock=resolve;});
-}).catch(()=>resolverInicio()) : Promise.resolve().then(()=>resolverInicio());
-void lockListo;
+// La lectura local requiere sesión verificada. El lock solo habilita escrituras.
+function iniciarEdicion() {
+  const perfil=obtenerSesion();
+  if (!perfil || !navigator.locks) {
+    resolverInicio();
+    return;
+  }
+  const nombre='ruraldata-mvp-'+espacioProductor(perfil);
+  void navigator.locks.request(nombre,{ifAvailable:true},async lock=>{
+    escritor=!!lock && paginaActiva && !!obtenerSesion();
+    resolverInicio();
+    if(escritor)await new Promise(resolve=>{cerrarLock=resolve;});
+  }).catch(()=>resolverInicio());
+}
 window.addEventListener('pagehide',()=>{
   paginaActiva=false;
   escritor=false;
+  if (!paginaPublicaSesion() && document.body) ocultarVistaPrivada(true);
   cerrarLock?.();
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
-window.addEventListener('storage',event=>{
-  if(event.key!=='ruraldata_cierre_sesion_v2' || !event.newValue)return;
-  const perfil=obtenerSesion(),cerrada=JSON.parse(event.newValue);
-  if(perfil?.id===cerrada.id && perfil?.establecimientoId===cerrada.establecimientoId) {
-    sessionStorage.setItem('ruraldata_sesion_productor_v2','null');
-    location.href=location.pathname.includes('/pages/')?'../login.html':'login.html';
-  }
-});
 
 function abrir() {
   const perfil=obtenerSesion();
@@ -157,11 +154,17 @@ function editorRechazo(op) {
 
 function mostrarEstado(estado) {
   estadoActual=estado;
+  if (estado==='sesion') {
+    cerrarSesionLocal();
+    ocultarVistaPrivada(true);
+    location.replace(obtenerRutaLogin());
+    return;
+  }
+  if (!obtenerSesion()) return;
   const panel=document.getElementById('estadoSincronizacionMvp');if(!panel)return;
   const e=persistencia?.estado();
   const rechazos=e?.pendientes.filter(op=>op.rechazo && !op.rechazo.corregido) ?? [];
-  const texto={sesion:'Sesión vencida: los datos siguen guardados. Iniciá sesión para sincronizar.',
-    deshabilitado:'El servicio no pudo completar la sincronización. Los datos siguen guardados en este equipo.',
+  const texto={deshabilitado:'El servicio no pudo completar la sincronización. Los datos siguen guardados en este equipo.',
     offline:'Sin conexión: cambios guardados en este equipo.',conflicto:'Hay conflictos que requieren revisión.',
     rechazo:'Hay datos que requieren corrección.',pendiente:'Cambios pendientes de sincronizar.',listo:'Datos sincronizados.'};
   panel.querySelector('[data-estado]').textContent=(escritor?'':'Otra pestaña tiene la edición. ')+(texto[estado]||texto.pendiente)+
@@ -179,18 +182,20 @@ function mostrarEstado(estado) {
     const pre=document.createElement('pre');pre.textContent=JSON.stringify({local:e.registros[k],remoto:r},null,2);detalle.append(pre);
     if(!r.sinVersion && !rechazos.some(op=>op.clave===k))for(const [label,local]of [['Conservar mis cambios',true],['Aceptar remoto',false]]) {
       const btn=document.createElement('button');btn.type='button';btn.className='btn btn-sm btn-outline-secondary';btn.textContent=label;
-      btn.onclick=()=>{if(escritor && confirm('¿'+label+' para este registro?')){persistencia.resolver(k,local);if(JSON.parse(k)[0]==='sanidad')sincronizador.invalidarSanidad();notificarDatos();mostrarEstado('pendiente');}};
+      btn.onclick=()=>{if(escritor && obtenerSesion() && confirm('¿'+label+' para este registro?')){abrir().resolver(k,local);if(JSON.parse(k)[0]==='sanidad')sincronizador.invalidarSanidad();notificarDatos();mostrarEstado('pendiente');}};
       detalle.append(btn);
     }
     lista.append(detalle);
   }
 }
 function notificarDatos() {
-  document.dispatchEvent(new Event('ruraldata:datos'));
+  if (obtenerSesion()) document.dispatchEvent(new Event('ruraldata:datos'));
 }
 window.RuralDataMvp={
+  calcularLiberacionSanitaria,
+  problemaCarenciaSanitaria,
   listo:inicio,
-  get escritor(){return escritor;},
+  get escritor(){return escritor && !!obtenerSesion();},
   estadoCargaAnimales(){
     if(!paginaActiva || !escritor || !obtenerSesion()?.autenticacionMvp || estadoActual==='sesion')return 'no_disponibles';
     abrir();
@@ -211,9 +216,9 @@ window.RuralDataMvp={
       conflictos:new Set(Object.keys(conflictos).map(clave=>JSON.parse(clave)).filter(([entidad])=>entidad==='animales').map(([,id])=>id))
     };
   },
-  listar(entidad){
+  listar(entidad,opciones){
     const cache=abrir();
-    const registros=cache.listar(entidad);
+    const registros=cache.listar(entidad,opciones);
     if(entidad!=='sanidad')return registros;
     const guardados=cache.estado().registros;
     return [...registros,...obtenerSanidadHistorica().filter(registro=>!guardados[JSON.stringify(['sanidad',registro.id])])];
@@ -230,8 +235,9 @@ window.RuralDataMvp={
     notificarDatos();mostrarEstado('pendiente');
   },
   async sincronizar(){
+    if(!obtenerSesion())return;
     await inicio;
-    if(!escritor)return;
+    if(!escritor || !obtenerSesion())return;
     try{
       const cache=abrir();
       adoptarSanidadHistorica(cache);
@@ -244,8 +250,9 @@ window.RuralDataMvp={
   }
 };
 document.dispatchEvent(new Event('ruraldata:lista'));
-document.addEventListener('DOMContentLoaded',()=>{
-  if(paginaPublica || !obtenerSesion()?.autenticacionMvp)return;
+if (obtenerSesion()) iniciarEdicion();
+else alCargarVistaPrivada(iniciarEdicion);
+alCargarVistaPrivada(()=>{
   const panel=document.createElement('aside');panel.id='estadoSincronizacionMvp';panel.className='alert alert-light m-2';
   const estado=document.createElement('span');estado.dataset.estado='';estado.setAttribute('role','status');panel.append(estado);
   const boton=document.createElement('button');boton.type='button';boton.className='btn btn-sm btn-outline-success ms-2';boton.textContent='Sincronizar';
@@ -263,6 +270,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   setInterval(()=>window.RuralDataMvp.sincronizar(),60000);
   let sanidadVerificada=window.RuralDataMvp.sanidadVerificada;
   setInterval(()=>{
+    if (paginaActiva) vencioContextoSesion();
     const vigente=window.RuralDataMvp.sanidadVerificada;
     if(vigente!==sanidadVerificada){sanidadVerificada=vigente;notificarDatos();}
   },5000);

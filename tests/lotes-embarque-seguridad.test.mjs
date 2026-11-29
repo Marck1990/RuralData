@@ -1,3 +1,4 @@
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,7 +17,7 @@ const lineaB=lineaA.replace('91000001','91000002');
 
 function entorno(localStorage=memoria()) {
   const sessionStorage=memoria();
-  sessionStorage.setItem('ruraldata_sesion_productor_v2',JSON.stringify(perfil));
+
   const p=crearPersistencia({storage:localStorage,establecimientoId:perfil.establecimientoId});
   for (const animal of [a,b]) p.recibir('animales',animal);
   const elementos=new Map();
@@ -31,6 +32,7 @@ function entorno(localStorage=memoria()) {
     document:{getElementById:id=>elementos.get(id),addEventListener(){},createElement:()=>({innerHTML:''})},
     Date:class extends Date {constructor(...args){super(...(args.length?args:['2026-11-28T12:34:56']));}}});
   for (const archivo of ['storage','lotes-embarque']) vm.runInContext(readFileSync(new URL(`../js/${archivo}.js`,import.meta.url),'utf8'),c);
+  simularSesionVerificada(c, perfil);
   const descargas=[];
   c.descargarArchivoTextoLoteEmbarque=(nombre,contenido)=>descargas.push({nombre,contenido});
   const elemento=id=>elementos.get(id);
@@ -113,7 +115,7 @@ test('un conflicto de identificación y un código TXT ambiguo son visibles y bl
   e.api.estadoIdentificaciones=()=>({});
   e.p.recibir('animales',{id:'otro',caravanaVisual:b.caravanaVisual,version:1});
   await e.c.exportarTxtLoteEmbarque();
-  assert.match(e.bloqueados(),/caravana TXT de ocho dígitos es ambigua/);
+  assert.match(e.bloqueados(),/Identificación ambigua/);
   assert.deepEqual(e.totales(),[2,1,1]);
   assert.equal(e.descargas.length,0);
 });

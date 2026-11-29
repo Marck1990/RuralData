@@ -3,7 +3,7 @@
 
 let temporizadorBusquedaEmbarque = null;
 
-document.addEventListener("DOMContentLoaded", function () {
+alCargarVistaPrivada(function () {
   inicializarEmbarque();
   inicializarBusquedaRapidaEmbarque();
   inicializarDatosCabeceraEmbarque();
@@ -363,7 +363,7 @@ function crearHtmlAnimalEmbarqueCompacto(animal, estado, carencia, esResultadoBu
 
     detalleEstado = `
       Producto: ${limpiarTextoEmbarque(carencia.producto || "Sin dato")} · 
-      libera ${formatearFechaEmbarque(carencia.fechaLiberacion)} · 
+      libera ${limpiarTextoEmbarque(formatearFechaEmbarque(carencia.fechaLiberacion))} ·
       restan ${diasRestantes} día(s)
     `;
   }

@@ -159,4 +159,4 @@ function iniciarExportacionTxt() {
   });
 }
 
-if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', iniciarExportacionTxt);
+if (typeof document !== 'undefined') alCargarVistaPrivada(iniciarExportacionTxt);

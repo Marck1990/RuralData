@@ -1,4 +1,5 @@
-﻿import test from 'node:test';
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync,existsSync} from 'node:fs';
@@ -7,7 +8,7 @@ import {memoria} from './helpers.mjs';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const ana={id:'ana-qa',nombre:'Ana QA',establecimientoId:'campo-ana',autenticacionMvp:true};
 function entorno(localStorage=memoria(),perfil=ana) {
- const sessionStorage=memoria();sessionStorage.setItem('ruraldata_sesion_productor_v2',JSON.stringify(perfil));
+ const sessionStorage=memoria();
  const clases=()=>{const valores=new Set();return {add:v=>valores.add(v),remove:v=>valores.delete(v),contains:v=>valores.has(v)};};
  const elemento=()=>Object.assign(new EventTarget(),{value:'',textContent:'0',innerHTML:'',classList:clases(),appendChild(){}});
  const elementos=new Map([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],elemento()]));
@@ -15,6 +16,7 @@ function entorno(localStorage=memoria(),perfil=ana) {
  const window=new EventTarget();
  const c=vm.createContext({localStorage,sessionStorage,document,window,Event,navigator:{},setInterval(){},console,Date:class extends Date{constructor(...args){super(...(args.length?args:['2026-11-14T12:00:00']));}}});
  for(const n of ['storage','app'])vm.runInContext(readFileSync(new URL('../js/'+n+'.js',import.meta.url),'utf8'),c);
+  simularSesionVerificada(c, perfil);
  const cache=crearPersistencia({storage:localStorage,establecimientoId:c.obtenerEstablecimientoActivo()});
  const emitir=(destino,tipo,props={})=>{const e=new Event(tipo);Object.assign(e,props);destino.dispatchEvent(e);};
  const conectar=()=>{window.RuralDataMvp={listar:e=>cache.listar(e),guardar:(e,r)=>{cache.guardarColeccion(e,r);emitir(document,'ruraldata:datos');}};emitir(document,'ruraldata:lista');};
@@ -27,12 +29,12 @@ function sembrar(e){
  e.cache.guardarColeccion('sanidad',[{id:'tratamiento',animalId:'animal-0',tipoControl:'Clínico',tieneCarencia:true,fechaLiberacion:'2026-11-23'}]);
 }
 test('menú se conecta antes de persistencia: abrir, cerrar, overlay y Escape sin alterar sesión',()=>{
- const e=entorno();const sesion=e.sessionStorage.getItem('ruraldata_sesion_productor_v2');e.cargar();
+ const e=entorno();const sesion=e.c.obtenerSesion();e.cargar();
  const abierto=()=>e.elementos.get('menuLateralRural').classList.contains('abierto');
  for(const cerrar of [()=>e.emitir(e.elementos.get('btnCerrarMenuLateral'),'click'),()=>e.emitir(e.elementos.get('overlayMenuLateral'),'click'),()=>e.emitir(e.document,'keydown',{key:'Escape'})]){
  e.emitir(e.elementos.get('btnAbrirMenuLateral'),'click');assert.ok(abierto());assert.ok(e.document.body.classList.contains('menu-lateral-abierto'));cerrar();assert.equal(abierto(),false);
  }
- assert.equal(e.sessionStorage.getItem('ruraldata_sesion_productor_v2'),sesion);
+ assert.equal(e.c.obtenerSesion(),sesion);
 });
 test('gestos móviles existentes abren desde el borde y cierran deslizando',()=>{
  const e=entorno();e.cargar();

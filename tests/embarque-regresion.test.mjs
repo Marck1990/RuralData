@@ -1,4 +1,5 @@
-﻿import test from 'node:test';
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
@@ -7,12 +8,13 @@ import {crearPersistencia} from '../js/persistencia-mvp.js';
 import {memoria} from './helpers.mjs';
 const fuente=n=>readFileSync(new URL('../js/'+n+'.js',import.meta.url),'utf8');
 function entorno(storage=memoria(),perfil={id:'ana',establecimientoId:'campo-a',autenticacionMvp:true}) {
- const sessionStorage=memoria();sessionStorage.setItem('ruraldata_sesion_productor_v2',JSON.stringify(perfil));
+ const sessionStorage=memoria();
  const eventos=new EventTarget(),elementos=new Map();
  const elemento=(id,value='')=>{const el={value,innerHTML:'',textContent:'0',children:[],classList:{add(){},remove(){}},reset(){},focus(){},select(){},addEventListener(){},appendChild(n){this.children.push(n);}};elementos.set(id,el);return el;};
  const document={addEventListener:eventos.addEventListener.bind(eventos),dispatchEvent:eventos.dispatchEvent.bind(eventos),getElementById:id=>elementos.get(id)||null,createElement:()=>({innerHTML:'',get firstElementChild(){return this.innerHTML;}})};
  const c=vm.createContext({localStorage:storage,sessionStorage,document,window:{addEventListener(){}},Event,crypto:webcrypto,console,setTimeout(){},clearTimeout(){},setInterval(){},Date:class extends Date{constructor(...args){super(...(args.length?args:['2026-11-14T12:00:00']));}}});
  for(const n of ['storage','animales','sanidad','embarque','lotes-embarque','txt-snig'])vm.runInContext(fuente(n),c);
+  simularSesionVerificada(c, perfil);
  const p=crearPersistencia({storage,establecimientoId:c.obtenerEstablecimientoActivo()});
  const iniciar=()=>{c.window.RuralDataMvp={sanidadVerificada:true,estadoIdentificaciones:()=>({}),listar:e=>p.listar(e),guardar(e,r){p.guardarColeccion(e,r);document.dispatchEvent(new Event('ruraldata:datos'));}};document.dispatchEvent(new Event('ruraldata:lista'));};
  for(const id of ['totalAptosEmbarque','totalNoAptosEmbarque','listaNoAptosEmbarque','listaAptosEmbarque','identificacionEmbarque','resultadoBusquedaEmbarque'])elemento(id);

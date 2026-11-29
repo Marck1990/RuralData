@@ -1,3 +1,4 @@
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -105,10 +106,11 @@ test('todas las tablas productivas se consultan con ámbito del usuario autentic
 test('caché y módulos originales aíslan todos los datos en un mismo navegador',async t=>{
   const {productores:[a,b]}=await dosProductores(t),localStorage=memoria();
   const crearContexto=p=>{
-    const sessionStorage=memoria();sessionStorage.setItem('ruraldata_sesion_productor_v2',JSON.stringify(p.perfil));
+    const sessionStorage=memoria();
     const cache=crearPersistencia({storage:localStorage,establecimientoId:espacioProductor(p.perfil)});
     const contexto=vm.createContext({localStorage,sessionStorage,window:{RuralDataMvp:{listar:e=>cache.listar(e),guardar:(e,r)=>cache.guardarColeccion(e,r)}},document:{addEventListener(){}}});
     for(const nombre of ['storage','txt-snig','importar-txt'])vm.runInContext(readFileSync(new URL('../js/'+nombre+'.js',import.meta.url),'utf8'),contexto);
+    simularSesionVerificada(contexto, p.perfil);
     return contexto;
   };
   const ca=crearContexto(a),cb=crearContexto(b);
@@ -151,7 +153,7 @@ test('cookie de otro productor nunca envía pendientes ni descarga datos; vuelve
   assert.equal(pa.estado().pendientes.length,1);assert.notEqual(db.prepare('SELECT observaciones FROM animales WHERE id=?').get('offline-a').observaciones,'otra edición');
 });
 
-test('reabrir offline conserva la última cuenta, no sustituye otra pestaña y logout no ofrece cuentas ajenas',()=>{
+test('reabrir offline no adopta una cuenta recordada ni expone su caché',()=>{
   const localStorage=memoria();
   const abrir=()=>{
     const contexto=vm.createContext({localStorage,sessionStorage:memoria()});
@@ -159,10 +161,13 @@ test('reabrir offline conserva la última cuenta, no sustituye otra pestaña y l
   };
   const a={id:'a',establecimientoId:'campo-a',autenticacionMvp:true};
   const b={id:'b',establecimientoId:'campo-b',autenticacionMvp:true};
-  const tabA=abrir();tabA.guardarSesion(a);
-  assert.equal(abrir().obtenerSesion().id,'a');
-  const tabB=abrir();tabB.guardarSesion(b);
-  assert.equal(tabA.obtenerSesion().id,'a');assert.equal(abrir().obtenerSesion().id,'b');
-  tabB.cerrarSesionLocal();assert.equal(tabB.obtenerSesion(),null);assert.equal(abrir().obtenerSesion(),null);
+  const tabA=abrir();simularSesionVerificada(tabA,a);
+  localStorage.setItem('ruraldata_contexto_offline_v2',JSON.stringify(b));
+  const nueva=abrir();
+  assert.equal(nueva.obtenerSesion(),null);
+  assert.throws(()=>nueva.obtenerEstablecimientoActivo(),/sesión/);
   assert.equal(tabA.obtenerSesion().id,'a');
+  tabA.cerrarSesionLocal();
+  assert.equal(tabA.obtenerSesion(),null);
+  assert.equal(abrir().obtenerSesion(),null);
 });

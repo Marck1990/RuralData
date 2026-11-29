@@ -28,6 +28,27 @@ export const idValido = valor => typeof valor==='string' && /^[A-Za-z0-9_-]{1,12
 const fechaValida = valor => typeof valor==='string' && /^\d{4}-\d{2}-\d{2}$/.test(valor) &&
   Number.isFinite(Date.parse(valor)) && new Date(valor).toISOString().slice(0,10)===valor;
 
+export function calcularLiberacionSanitaria(fechaAplicacion,diasCarencia) {
+  if (!fechaValida(fechaAplicacion) || !Number.isSafeInteger(diasCarencia) || diasCarencia<1) return '';
+  const fecha=new Date(fechaAplicacion+'T00:00:00Z');
+  fecha.setUTCDate(fecha.getUTCDate()+diasCarencia);
+  return Number.isFinite(fecha.getTime()) && fecha.getUTCFullYear()<=9999 ? fecha.toISOString().slice(0,10) : '';
+}
+
+export function problemaCarenciaSanitaria({tieneCarencia,diasCarencia,fechaAplicacion,fechaLiberacion}) {
+  if ([false,0].includes(tieneCarencia)) {
+    if (diasCarencia!==0) return {campo:'diasCarencia',mensaje:'Un tratamiento sin carencia debe tener cero días'};
+    if (fechaLiberacion) return {campo:'fechaLiberacion',mensaje:'Un tratamiento sin carencia no lleva fecha de liberación'};
+    return null;
+  }
+  if (![true,1].includes(tieneCarencia)) return {campo:'tieneCarencia',mensaje:'Confirmá si el tratamiento tiene carencia'};
+  if (!fechaValida(fechaAplicacion)) return {campo:'fechaAplicacion',mensaje:'Indicá una fecha de aplicación válida'};
+  const calculada=calcularLiberacionSanitaria(fechaAplicacion,diasCarencia);
+  if (!calculada) return {campo:'diasCarencia',mensaje:'Ingresá días de carencia enteros y mayores a cero que permitan calcular la liberación'};
+  if (fechaLiberacion!==calculada) return {campo:'fechaLiberacion',mensaje:'La fecha de liberación debe coincidir con '+calculada+' según la aplicación y los días de carencia'};
+  return null;
+}
+
 export function prepararRegistro(entidad,registro) {
   if (!idValido(registro.id)) throw new DatosInvalidos('id','Identificador de registro inválido');
   const valores={};
@@ -63,6 +84,11 @@ export function prepararRegistro(entidad,registro) {
       const fecha=valores[modelos.sanidad[campo]];
       if (fecha && !fechaValida(fecha)) throw new DatosInvalidos(campo,'Ingresá una fecha sanitaria válida');
     }
+    const problema=problemaCarenciaSanitaria({
+      tieneCarencia:valores.tiene_carencia,diasCarencia:valores.dias_carencia,
+      fechaAplicacion:valores.fecha_aplicacion,fechaLiberacion:valores.fecha_liberacion
+    });
+    if (problema) throw new DatosInvalidos(problema.campo,problema.mensaje);
   }
   const eliminado=registro.eliminado_en ?? null;
   if (eliminado!==null && (typeof eliminado!=='string' || !Number.isFinite(Date.parse(eliminado)))) {
@@ -79,12 +105,8 @@ export function aplicarCorreccion(entidad,registro,cambios) {
   if (cambios.tieneCarencia===false) return {...corregido,diasCarencia:0,fechaLiberacion:''};
   if (corregido.tieneCarencia===false && !corregido.diasCarencia && !registro.fechaLiberacion) return corregido;
   // Una carencia corregida usa la nueva fecha calculada, nunca la fecha anterior.
-  corregido.fechaLiberacion='';
-  const {fechaAplicacion,diasCarencia}=corregido;
-  if (fechaValida(fechaAplicacion) && Number.isSafeInteger(diasCarencia) && diasCarencia>0) {
-    const fecha=new Date(fechaAplicacion+'T00:00:00Z');
-    fecha.setUTCDate(fecha.getUTCDate()+diasCarencia);
-    if (Number.isFinite(fecha.getTime()) && fecha.getUTCFullYear()<=9999) corregido.fechaLiberacion=fecha.toISOString().slice(0,10);
+  if (!Object.hasOwn(cambios,'fechaLiberacion')) {
+    corregido.fechaLiberacion=calcularLiberacionSanitaria(corregido.fechaAplicacion,corregido.diasCarencia);
   }
   return corregido;
 }

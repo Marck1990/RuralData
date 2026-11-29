@@ -1,3 +1,4 @@
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -9,7 +10,7 @@ import { crearSesionHandler } from '../server/sesion-handler.js';
 
 function entorno(modulos) {
   const storage=memoria(),sessionStorage=memoria(),elementos=new Map(),avisos=[];
-  sessionStorage.setItem('ruraldata_sesion_productor_v2',JSON.stringify({id:'productor-test',establecimientoId:'campo-test',autenticacionMvp:true}));
+
   const p=crearPersistencia({storage,establecimientoId:'integral-test'});
   const elemento=(id,value='')=>{
     const el={value,innerHTML:'',textContent:'',classList:{add(){},remove(){},toggle(){}},reset(){},focus(){},select(){},addEventListener(){},appendChild(){}};
@@ -19,6 +20,7 @@ function entorno(modulos) {
     localStorage:storage,sessionStorage,crypto:webcrypto,console,document:{addEventListener(){},getElementById:id=>elementos.get(id)||null,querySelector:()=>null,createElement:()=>({classList:{add(){},remove(){}},appendChild(){}})},
     confirm:()=>true,alert:s=>avisos.push(s),setTimeout(){},setInterval(){}});
   for(const mod of ['storage',...modulos])vm.runInContext(readFileSync(new URL('../js/'+mod+'.js',import.meta.url),'utf8'),c);
+  simularSesionVerificada(c, {id:'productor-test',establecimientoId:'campo-test',autenticacionMvp:true});
   return {c,p,storage,elemento,avisos};
 }
 const fechaHoy=()=>new Date().toLocaleDateString('en-CA');

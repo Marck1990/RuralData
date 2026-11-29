@@ -16,7 +16,7 @@ function crearResultadoImportacionTxt() {
 const CARAVANA_CON_PREFIJO_TXT = /^A00000008580000\d{8}$/i;
 let resultadoImportacionTxt = crearResultadoImportacionTxt();
 
-document.addEventListener("DOMContentLoaded", function () {
+alCargarVistaPrivada(function () {
   inicializarImportarTxt();
   inicializarDatosCabeceraImportarTxt();
 });

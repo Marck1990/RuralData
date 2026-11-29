@@ -1,3 +1,4 @@
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -175,9 +176,10 @@ test('exportación general respeta el ámbito de productor y establecimiento del
   cargarCache(storage, { ...perfil, establecimientoId: 'otro-campo' }).recibir('animales', visual);
   cargarCache(storage, { ...perfil, id: 'otro-productor' }).recibir('animales', prefijado);
   actual.recibir('animales', rfid);
-  sessionStorage.setItem('ruraldata_sesion_productor_v2', JSON.stringify(perfil));
+
   const c = vm.createContext({ localStorage: storage, sessionStorage, window: { RuralDataMvp: { listar: actual.listar } } });
   vm.runInContext(readFileSync(new URL('../js/storage.js', import.meta.url), 'utf8'), c);
+  simularSesionVerificada(c, perfil);
   assert.equal(c.obtenerEstablecimientoActivo(), espacioProductor(perfil));
   const archivo = preparar(revisar(c.obtenerAnimales()));
   assert.deepEqual(lineas(archivo).map(linea => campos(linea)[0]), [rfid.codigoRFID]);
@@ -189,7 +191,7 @@ test('Subir TXT puede analizar y reconocer todo el archivo general sin generar a
   const c = vm.createContext({
     document: { addEventListener() {}, getElementById() { return null; } },
     window: { RuralDataMvp: { estadoIdentificaciones: () => ({ conflictos: new Set() }) } },
-    obtenerAnimales: () => animales, obtenerSanidad: () => [], crypto
+    obtenerAnimales: () => animales, obtenerSanidad: () => [], alCargarVistaPrivada() {}, crypto
   });
   vm.runInContext(readFileSync(new URL('../js/importar-txt.js', import.meta.url), 'utf8'), c);
   c.analizarContenidoTxtImportado(archivo.contenido, archivo.nombre, '');
