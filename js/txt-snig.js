@@ -4,9 +4,10 @@
 // Estructura basada en el ejemplo recibido:
 // [|PREFIJO_URUGUAY + CARAVANA_8_DIGITOS|DDMMAAAA|HHMMSS|NRO_GUIA|.|.|.|.|.|.|.|.|.|.|]
 
-let totalBloqueadosTxt = 0;
+const MOTIVO_LISTA_BLOQUEADA_TXT = "TXT bloqueado. Resolvé los impedimentos o quitá los animales bloqueados de la lista.";
+let verificandoDescargaTxt = false;
 
-document.addEventListener("DOMContentLoaded", function () {
+alCargarVistaPrivada(function () {
   inicializarTxtSnig();
   inicializarDatosCabeceraTxt();
 });
@@ -37,7 +38,8 @@ function inicializarTxtSnig() {
 
   if (numeroGuiaTxt) {
     numeroGuiaTxt.addEventListener("input", function () {
-      actualizarVistaPreviaTxt();
+      const vistaPrevia = document.getElementById("vistaPreviaTxt");
+      if (vistaPrevia && !verificandoDescargaTxt) vistaPrevia.value = generarContenidoTxtPreventivo();
     });
   }
 
@@ -45,12 +47,14 @@ function inicializarTxtSnig() {
     inputIdentificacion.focus();
   }
 
-  mostrarListaTxt();
-  actualizarVistaPreviaTxt();
+  const mostrarEstadoTxt = () => actualizarPreparacionTxt();
+  if (window.RuralDataMvp) mostrarEstadoTxt();
+  else document.addEventListener("ruraldata:lista", mostrarEstadoTxt, { once: true });
+  document.addEventListener("ruraldata:datos", mostrarEstadoTxt);
   mostrarHistorialTxt();
 }
 
-// Agrega animal apto a la lista.
+// Conserva la selección aunque hoy esté bloqueada.
 function agregarAnimalAListaTxt(event) {
   event.preventDefault();
 
@@ -63,200 +67,52 @@ function agregarAnimalAListaTxt(event) {
     return;
   }
 
-  const animal = buscarAnimalPorIdentificacionTxt(identificacion);
-
-  if (!animal) {
-    mostrarResultadoTxt(
-      "No se encontró un animal registrado con esa caravana o RFID.",
-      "warning"
-    );
-    prepararInputTxt();
-    return;
-  }
-
-  const caravanaOchoDigitos = obtenerCaravanaOchoDigitosAnimal(animal, identificacion);
-
-  if (!caravanaOchoDigitos) {
-    mostrarResultadoTxt(
-      "No se pudo obtener una caravana válida de 8 números para generar el TXT.",
-      "danger"
-    );
-    prepararInputTxt();
-    return;
-  }
-
-  const carenciasActivas = obtenerCarenciasActivasPorAnimalTxt();
-  const claveAnimal = obtenerClaveAnimalTxt(animal);
-  const carencia = carenciasActivas[claveAnimal];
-
-  if (carencia) {
-    totalBloqueadosTxt++;
-
-    mostrarResultadoBloqueadoTxt(animal, carencia);
-    actualizarContadoresTxt();
-    prepararInputTxt();
-
-    return;
-  }
-
+  const coincidencias = buscarCoincidenciasTxt(identificacion);
+  const animal = coincidencias.length === 1 ? coincidencias[0] : null;
   const lista = obtenerListaTxt();
-  const yaExiste = existeAnimalEnListaTxt(lista, animal, caravanaOchoDigitos);
-
-  if (yaExiste) {
-    mostrarResultadoTxt(
-      "Este animal ya fue agregado a la lista preventiva.",
-      "info"
-    );
+  const existente = lista.findIndex(item =>
+    (animal?.id && item.animalId === animal.id) ||
+    (item.identificacion && normalizarIdentificadorSanitario(item.identificacion) === normalizarIdentificadorSanitario(identificacion))
+  );
+  if (existente !== -1) {
+    const revision = revisarListaTxt(lista);
+    const motivo = revision[existente].motivo;
+    mostrarResultadoTxt(motivo ? "Esta lectura ya está en la lista y sigue bloqueada. " + motivo : "Este animal ya fue agregado a la lista preventiva.", motivo ? "warning" : "info");
+    actualizarPreparacionTxt(revision);
     prepararInputTxt();
     return;
   }
 
   const nuevoItem = {
     id: crypto.randomUUID(),
-    animalId: animal.id || "",
-    caravanaVisual: animal.caravanaVisual || "",
-    codigoRFID: animal.codigoRFID || "",
-    caravanaOchoDigitos: caravanaOchoDigitos,
-    categoria: animal.categoria || "",
-    sexo: animal.sexo || "",
-    campo: animal.campo || "",
+    animalId: animal?.id || "",
+    caravanaVisual: animal?.caravanaVisual || "",
+    codigoRFID: animal?.codigoRFID || "",
+    caravanaOchoDigitos: animal ? obtenerCaravanaOchoDigitosAnimal(animal, identificacion) : "",
+    categoria: animal?.categoria || "",
+    sexo: animal?.sexo || "",
+    campo: animal?.campo || "",
     fechaLectura: obtenerFechaActualTxt(),
     horaLectura: obtenerHoraActualTxt()
   };
+  if (!nuevoItem.animalId) nuevoItem.identificacion = identificacion;
 
   lista.push(nuevoItem);
   guardarListaTxt(lista);
 
-  mostrarResultadoAptoTxt(animal, caravanaOchoDigitos);
-  mostrarListaTxt();
-  actualizarVistaPreviaTxt();
-  actualizarContadoresTxt();
+  const revision = revisarListaTxt(lista);
+  const motivo = revision.at(-1).motivo;
+  mostrarResultadoTxt(motivo ? "Lectura agregada y bloqueada. " + motivo : "Animal agregado a la lista.", motivo ? "warning" : "success");
+  actualizarPreparacionTxt(revision);
   prepararInputTxt();
 }
 
 // Busca animal por caravana visual o RFID.
-function buscarAnimalPorIdentificacionTxt(identificacion) {
-  const animales = obtenerAnimales();
-  const identificacionNormalizada = normalizarIdentificacionTxt(identificacion);
-  const caravanaBuscada = obtenerUltimosOchoDigitos(identificacion);
-
-  for (let i = 0; i < animales.length; i++) {
-    const animal = animales[i];
-
-    const caravanaVisual = animal.caravanaVisual ? animal.caravanaVisual.trim() : "";
-    const codigoRFID = animal.codigoRFID ? animal.codigoRFID.trim() : "";
-
-    const caravanaVisualNormalizada = normalizarIdentificacionTxt(caravanaVisual);
-    const codigoRFIDNormalizado = normalizarIdentificacionTxt(codigoRFID);
-
-    const caravanaVisualOcho = obtenerUltimosOchoDigitos(caravanaVisual);
-    const codigoRFIDOcho = obtenerUltimosOchoDigitos(codigoRFID);
-
-    if (
-      caravanaVisualNormalizada === identificacionNormalizada ||
-      codigoRFIDNormalizado === identificacionNormalizada ||
-      caravanaVisualOcho === caravanaBuscada ||
-      codigoRFIDOcho === caravanaBuscada
-    ) {
-      return animal;
-    }
-  }
-
-  return null;
-}
-
-// Verifica si el animal ya está en la lista.
-function existeAnimalEnListaTxt(lista, animal, caravanaOchoDigitos) {
-  const claveAnimal = obtenerClaveAnimalTxt(animal);
-
-  for (let i = 0; i < lista.length; i++) {
-    const claveLista =
-      lista[i].animalId ||
-      lista[i].caravanaVisual ||
-      lista[i].codigoRFID ||
-      lista[i].id;
-
-    if (claveLista === claveAnimal) {
-      return true;
-    }
-
-    if (
-      lista[i].caravanaOchoDigitos &&
-      lista[i].caravanaOchoDigitos === caravanaOchoDigitos
-    ) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-// Muestra animal apto agregado.
-function mostrarResultadoAptoTxt(animal, caravanaOchoDigitos) {
-  const resultado = document.getElementById("resultadoTxt");
-
-  if (!resultado) return;
-
-  resultado.innerHTML = `
-    <div class="alert alert-success mb-0">
-      <h3 class="h5 mb-2">
-        Animal agregado a la lista
-      </h3>
-
-      <p class="mb-1">
-        Caravana: <strong>${escaparTextoMvp(animal.caravanaVisual || caravanaOchoDigitos)}</strong>
-      </p>
-
-      <p class="mb-1">
-        Caravana TXT: <strong>${obtenerPrefijoUruguayTxt() + caravanaOchoDigitos}</strong>
-      </p>
-
-      <p class="mb-1">
-        RFID: ${escaparTextoMvp(animal.codigoRFID || "Sin dato")}
-      </p>
-
-      <p class="mb-0">
-        Estado: <strong>Apto según registros locales</strong>
-      </p>
-    </div>
-  `;
-}
-
-// Muestra animal bloqueado por carencia.
-function mostrarResultadoBloqueadoTxt(animal, carencia) {
-  const resultado = document.getElementById("resultadoTxt");
-
-  if (!resultado) return;
-
-  const diasRestantes = calcularDiasRestantesTxt(carencia.fechaLiberacion);
-
-  resultado.innerHTML = `
-    <div class="alert alert-danger mb-0">
-      <h3 class="h5 mb-2">
-        Animal bloqueado
-      </h3>
-
-      <p class="mb-1">
-        Caravana: <strong>${escaparTextoMvp(animal.caravanaVisual || "Sin dato")}</strong>
-      </p>
-
-      <p class="mb-1">
-        RFID: ${escaparTextoMvp(animal.codigoRFID || "Sin dato")}
-      </p>
-
-      <p class="mb-1">
-        Producto: ${escaparTextoMvp(carencia.producto || "Sin dato")}
-      </p>
-
-      <p class="mb-1">
-        Liberación sanitaria: <strong>${formatearFechaTxt(carencia.fechaLiberacion)}</strong>
-      </p>
-
-      <p class="mb-0">
-        No se agregó al TXT preventivo. Restan <strong>${diasRestantes}</strong> día(s).
-      </p>
-    </div>
-  `;
+function buscarCoincidenciasTxt(identificacion, animales = obtenerAnimales()) {
+  const sufijo = obtenerUltimosOchoDigitos(identificacion);
+  return buscarCoincidenciasIdentificacionSanitaria(identificacion, animales, animal =>
+    sufijo && [animal.codigoRFID, animal.caravanaVisual].some(valor => obtenerUltimosOchoDigitos(valor) === sufijo)
+  );
 }
 
 // Muestra mensaje simple.
@@ -285,29 +141,26 @@ function prepararInputTxt() {
 }
 
 // Muestra la lista de animales agregados.
-function mostrarListaTxt() {
+function mostrarListaTxt(revision) {
   const contenedor = document.getElementById("listaAnimalesTxt");
 
   if (!contenedor) return;
 
-  const lista = obtenerListaTxt();
-
   contenedor.innerHTML = "";
 
-  if (lista.length === 0) {
+  if (revision.length === 0) {
     contenedor.innerHTML = `
       <div class="alert alert-info mb-0">
         Todavía no hay animales agregados a la lista preventiva.
       </div>
     `;
 
-    actualizarContadoresTxt();
     return;
   }
 
-  for (let i = 0; i < lista.length; i++) {
-    const itemLista = lista[i];
-    const apto = obtenerListaTxtAptaActual([itemLista]).length === 1;
+  for (const { item: itemLista, motivo } of revision) {
+    const apto = !motivo;
+    const identificacion = itemLista.identificacion || itemLista.caravanaVisual || itemLista.codigoRFID || "Animal sin caravana";
 
     const item = document.createElement("article");
     item.className = "card";
@@ -315,17 +168,18 @@ function mostrarListaTxt() {
     item.innerHTML = `
       <div class="card-body">
         <div class="d-flex justify-content-between align-items-start gap-3">
-          <div>
+          <div class="text-break">
             <span class="estado-pill ${apto ? 'badge-soft-green' : 'badge-soft-yellow'} mb-3">
-              ${apto ? 'Agregado' : 'Bloqueado al exportar'}
+              ${apto ? 'APTO' : 'BLOQUEADO'}
             </span>
+            ${motivo ? `<p class="text-danger">${escaparTextoMvp(motivo)}</p>` : ""}
 
             <h3 class="h5 mb-2">
-              ${escaparTextoMvp(itemLista.caravanaVisual || itemLista.caravanaOchoDigitos || "Animal sin caravana")}
+              ${escaparTextoMvp(identificacion)}
             </h3>
 
             <p class="mb-1">
-              Caravana TXT: ${obtenerIdentificadorParaTxt(itemLista)}
+              Caravana TXT: ${escaparTextoMvp(apto ? obtenerIdentificadorParaTxt(itemLista) : "—")}
             </p>
 
             <p class="mb-1">
@@ -343,7 +197,8 @@ function mostrarListaTxt() {
 
           <button
             type="button"
-            class="btn btn-outline-danger btn-sm"
+            class="btn btn-outline-danger btn-sm flex-shrink-0"
+            aria-label="Quitar ${escaparTextoMvp(identificacion)} de la lista"
             onclick="quitarAnimalListaTxt(${argumentoEventoMvp(itemLista.id)})"
           >
             Quitar
@@ -354,8 +209,6 @@ function mostrarListaTxt() {
 
     contenedor.appendChild(item);
   }
-
-  actualizarContadoresTxt();
 }
 
 // Quita un animal de la lista.
@@ -370,8 +223,8 @@ function quitarAnimalListaTxt(id) {
   }
 
   guardarListaTxt(nuevaLista);
-  mostrarListaTxt();
-  actualizarVistaPreviaTxt();
+  actualizarPreparacionTxt();
+  mostrarResultadoTxt("Lectura retirada de la lista.", "info");
 }
 
 // Limpia toda la lista.
@@ -381,56 +234,90 @@ function limpiarListaTxt() {
   if (!confirmar) return;
 
   guardarListaTxt([]);
-  totalBloqueadosTxt = 0;
-
-  mostrarListaTxt();
-  actualizarVistaPreviaTxt();
-  actualizarContadoresTxt();
+  actualizarPreparacionTxt();
   mostrarResultadoTxt("Lista preventiva limpiada correctamente.", "success");
 }
 
-// Actualiza contadores.
-function actualizarContadoresTxt() {
-  const lista = obtenerListaTxt();
+function actualizarPreparacionTxt(revision = revisarListaTxt()) {
+  const bloqueados = revision.filter(({ motivo }) => motivo).length;
+  mostrarListaTxt(revision);
+  actualizarTextoTxt("totalAnimalesTxt", revision.length);
+  actualizarTextoTxt("totalAptosTxt", revision.length - bloqueados);
+  actualizarTextoTxt("totalBloqueadosTxt", bloqueados);
 
-  actualizarTextoTxt("totalAnimalesTxt", lista.length);
-  actualizarTextoTxt("totalBloqueadosTxt", totalBloqueadosTxt);
+  const vistaPrevia = document.getElementById("vistaPreviaTxt");
+  if (vistaPrevia) vistaPrevia.value = verificandoDescargaTxt ? "" : generarContenidoTxtPreventivo(revision);
+  const boton = document.getElementById("btnDescargarTxt");
+  if (boton) boton.disabled = verificandoDescargaTxt || !revision.length || bloqueados > 0;
+  actualizarTextoTxt("estadoGeneracionTxt", verificandoDescargaTxt ? "Verificando la lista con el servidor…" :
+    bloqueados ? MOTIVO_LISTA_BLOQUEADA_TXT : !revision.length ? "Agregá animales para preparar el TXT." : "Se volverá a verificar la lista al descargar.");
 }
 
-// Genera vista previa del TXT.
-function actualizarVistaPreviaTxt() {
-  const textarea = document.getElementById("vistaPreviaTxt");
-
-  if (!textarea) return;
-
-  textarea.value = generarContenidoTxtPreventivo();
-}
-
-// Genera contenido TXT según el formato del ejemplo recibido.
-function obtenerListaTxtAptaActual(lista = obtenerListaTxt()) {
+function revisarListaTxt(lista = obtenerListaTxt()) {
+  if (!lista.length) return [];
   const animales = obtenerAnimales();
-  const carencias = obtenerCarenciasActivasPorAnimalTxt();
-  const aptos = [];
-  for (const item of lista) {
-    const animal = item.animalId ? animales.find(a => a.id === item.animalId)
-      : buscarAnimalPorIdentificacionTxt(item.codigoRFID || item.caravanaVisual || "");
-    if (!animal || carencias[obtenerClaveAnimalTxt(animal)]) continue;
-    const caravana = obtenerCaravanaOchoDigitosAnimal(animal, animal.caravanaVisual || animal.codigoRFID);
-    if (!caravana) continue;
-    aptos.push({...item, caravanaVisual: animal.caravanaVisual || "", codigoRFID: animal.codigoRFID || "", caravanaOchoDigitos: caravana});
+  const bloqueos = obtenerBloqueosSanitariosMvp(animales);
+  const confirmaciones = window.RuralDataMvp?.estadoIdentificaciones?.();
+  const revision = lista.map(item => revisarItemTxt(item, animales, bloqueos, confirmaciones));
+  const cantidades = new Map();
+  for (const { item } of revision) {
+    if (item.animalId) cantidades.set(item.animalId, (cantidades.get(item.animalId) || 0) + 1);
   }
-  return aptos;
+  for (const fila of revision) {
+    if (!fila.motivo && cantidades.get(fila.item.animalId) > 1) {
+      fila.motivo = "Este animal está seleccionado más de una vez. Retirá la lectura repetida.";
+    }
+  }
+  return revision;
 }
 
-function generarContenidoTxtPreventivo() {
-  const lista = obtenerListaTxtAptaActual();
+function revisarItemTxt(item, animales, bloqueos, confirmaciones) {
+  if (item.identificacion && !item.animalId) {
+    const coincidencias = buscarCoincidenciasTxt(item.identificacion, animales);
+    const motivo = coincidencias.length > 1 ? MOTIVO_IDENTIDAD_SANITARIA : coincidencias.length === 0
+      ? "No se encontró un animal registrado con esa identificación."
+      : "Identificación sin confirmar. Retirá esta lectura y volvé a ingresar la caravana o RFID verificados.";
+    return { item, motivo };
+  }
+  const referencia = item.animalId ? { animalId: item.animalId } : item;
+  const { animal, candidatos } = resolverAsociacionSanitaria(referencia, animales);
+  if (!animal) {
+    return { item, motivo: candidatos.length ? MOTIVO_IDENTIDAD_SANITARIA : "Animal no registrado en RuralData." };
+  }
+  const actualizado = {
+    ...item, animalId: animal.id, caravanaVisual: animal.caravanaVisual || "", codigoRFID: animal.codigoRFID || "",
+    caravanaOchoDigitos: obtenerCaravanaOchoDigitosAnimal(animal, ""), categoria: animal.categoria || item.categoria
+  };
+  if (confirmaciones?.conflictos?.has(animal.id)) {
+    return { item: actualizado, motivo: "Identificación sin conciliar. Resolvé el conflicto del animal en sincronización." };
+  }
+  const carencia = bloqueos[animal.id];
+  if (carencia) {
+    return { item: actualizado, motivo: carencia.motivoPreventivo || "Carencia sanitaria vigente hasta " + formatearFechaTxt(carencia.fechaLiberacion) };
+  }
+  if (!confirmaciones) {
+    return { item: actualizado, motivo: "No se pudo verificar la identificación. Recargá la página y sincronizá los datos." };
+  }
+  if (confirmaciones.pendientes?.has(animal.id)) {
+    return { item: actualizado, motivo: "Identificación pendiente de confirmación. Sincronizá los cambios de este animal." };
+  }
+  return { item: actualizado, motivo: validarCaravanaTxt(actualizado.caravanaOchoDigitos, animales) };
+}
+
+function validarCaravanaTxt(caravana, animales) {
+  if (!caravana) return "No se pudo obtener una caravana válida de 8 números para generar el TXT.";
+  const coincidencias = animales.filter(animal => obtenerCaravanaOchoDigitosAnimal(animal, "") === caravana);
+  if (coincidencias.length > 1) return "La caravana de 8 dígitos identifica a más de un animal. Verificá los datos antes de generar el TXT.";
+  return "";
+}
+
+function generarContenidoTxtPreventivo(revision = revisarListaTxt()) {
+  if (revision.some(({ motivo }) => motivo)) return "";
   const numeroGuia = obtenerNumeroGuiaTxt();
 
   const lineas = [];
 
-  for (let i = 0; i < lista.length; i++) {
-    const item = lista[i];
-
+  for (const { item } of revision) {
     const identificador = obtenerIdentificadorParaTxt(item);
     const fecha = convertirFechaLecturaAFormatoTxt(item.fechaLectura);
     const hora = convertirHoraLecturaAFormatoTxt(item.horaLectura);
@@ -453,25 +340,45 @@ function generarContenidoTxtPreventivo() {
 }
 
 // Descarga TXT preventivo y guarda historial.
-function descargarTxtPreventivo() {
-  const contenido = generarContenidoTxtPreventivo();
-  const lista = obtenerListaTxtAptaActual();
-
-  if (contenido.trim() === "") {
-    mostrarResultadoTxt("No hay animales aptos para descargar. Revisá el registro y las carencias actuales.", "warning");
-    prepararInputTxt();
+async function descargarTxtPreventivo() {
+  if (verificandoDescargaTxt) return;
+  const lista = obtenerListaTxt();
+  const revision = revisarListaTxt(lista);
+  if (!revision.length || revision.some(({ motivo }) => motivo)) {
+    actualizarPreparacionTxt(revision);
+    mostrarResultadoTxt(revision.length ? MOTIVO_LISTA_BLOQUEADA_TXT : "Agregá animales para preparar el TXT.", "warning");
     return;
   }
 
-  const nombreArchivo = generarNombreArchivoTxt();
-
-  descargarContenidoTxt(contenido, nombreArchivo);
-
-  guardarHistorialTxtGenerado(contenido, nombreArchivo, lista.length);
-  mostrarHistorialTxt();
-
-  mostrarResultadoTxt("TXT preventivo descargado y guardado en historial.", "success");
-  prepararInputTxt();
+  verificandoDescargaTxt = true;
+  actualizarPreparacionTxt(revision);
+  try {
+    await window.RuralDataMvp.sincronizar();
+    const listaActual = obtenerListaTxt();
+    const actual = revisarListaTxt(listaActual);
+    if (JSON.stringify(lista) !== JSON.stringify(listaActual) || actual.some(({ item }, i) =>
+      item.animalId !== revision[i].item.animalId || item.caravanaOchoDigitos !== revision[i].item.caravanaOchoDigitos)) {
+      mostrarResultadoTxt("La lista cambió durante la verificación. Revisala y volvé a descargar.", "warning");
+      return;
+    }
+    const contenido = generarContenidoTxtPreventivo(actual);
+    if (!contenido) {
+      mostrarResultadoTxt(MOTIVO_LISTA_BLOQUEADA_TXT, "warning");
+      return;
+    }
+    asegurarEscrituraLocalMvp();
+    const nombreArchivo = generarNombreArchivoTxt();
+    descargarContenidoTxt(contenido, nombreArchivo);
+    guardarHistorialTxtGenerado(contenido, nombreArchivo, actual.length);
+    mostrarHistorialTxt();
+    mostrarResultadoTxt("TXT preventivo descargado y guardado en historial.", "success");
+  } catch {
+    mostrarResultadoTxt("No se pudo completar la descarga del TXT. Revisá la sincronización y volvé a intentarlo.", "warning");
+  } finally {
+    verificandoDescargaTxt = false;
+    actualizarPreparacionTxt();
+    prepararInputTxt();
+  }
 }
 
 // Descarga un contenido TXT.
@@ -719,13 +626,6 @@ function obtenerUltimosOchoDigitos(valor) {
   return soloNumeros.slice(-8);
 }
 
-// Normaliza identificación para comparar.
-function normalizarIdentificacionTxt(valor) {
-  if (!valor) return "";
-
-  return String(valor).trim().toUpperCase();
-}
-
 // Obtiene prefijo Uruguay.
 function obtenerPrefijoUruguayTxt() {
   const prefijoUruguayTxt = document.getElementById("prefijoUruguayTxt");
@@ -768,60 +668,7 @@ function obtenerClaveListaTxt() {
 
 // Obtiene carencias activas agrupadas por animal.
 function obtenerCarenciasActivasPorAnimalTxt() {
-  const registros = obtenerSanidad();
-  const carenciasActivas = {};
-
-  for (let i = 0; i < registros.length; i++) {
-    const registro = registros[i];
-
-    if (!registro.fechaLiberacion) continue;
-
-    const tieneCarencia = registro.tieneCarencia === true || Number(registro.diasCarencia) > 0;
-
-    if (!tieneCarencia) continue;
-
-    const estado = obtenerEstadoCarenciaTxt(registro.fechaLiberacion);
-
-    if (estado !== "En carencia") continue;
-
-    const claveAnimal = obtenerClaveAnimalDesdeSanidadTxt(registro);
-
-    if (!carenciasActivas[claveAnimal]) {
-      carenciasActivas[claveAnimal] = registro;
-      continue;
-    }
-
-    const fechaGuardada = obtenerFechaDesdeISOTxt(
-      carenciasActivas[claveAnimal].fechaLiberacion
-    );
-
-    const fechaNueva = obtenerFechaDesdeISOTxt(registro.fechaLiberacion);
-
-    if (fechaNueva > fechaGuardada) {
-      carenciasActivas[claveAnimal] = registro;
-    }
-  }
-
-  return carenciasActivas;
-}
-
-// Devuelve clave única de animal.
-function obtenerClaveAnimalTxt(animal) {
-  if (animal.id) return animal.id;
-  if (animal.caravanaVisual) return animal.caravanaVisual;
-  if (animal.codigoRFID) return animal.codigoRFID;
-
-  return "animal_sin_id";
-}
-
-// Devuelve clave única desde sanidad.
-function obtenerClaveAnimalDesdeSanidadTxt(registro) {
-  if (registro.animalId) return registro.animalId;
-  if (registro.caravanaVisual) return registro.caravanaVisual;
-  if (registro.codigoRFID) return registro.codigoRFID;
-  if (registro.identificacion) return registro.identificacion;
-
-  return registro.id;
+  return obtenerBloqueosSanitariosMvp();
 }
 
 // Devuelve En carencia o Liberado.
@@ -834,19 +681,6 @@ function obtenerEstadoCarenciaTxt(fechaLiberacion) {
   }
 
   return "Liberado";
-}
-
-// Calcula días restantes de carencia.
-function calcularDiasRestantesTxt(fechaLiberacion) {
-  const hoy = obtenerFechaSinHoraTxt(new Date());
-  const fecha = obtenerFechaDesdeISOTxt(fechaLiberacion);
-
-  const diferencia = fecha.getTime() - hoy.getTime();
-  const dias = Math.ceil(diferencia / (1000 * 60 * 60 * 24));
-
-  if (dias < 0) return 0;
-
-  return dias;
 }
 
 // Fecha actual para guardar lectura.

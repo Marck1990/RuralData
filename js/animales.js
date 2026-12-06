@@ -1,6 +1,6 @@
 // Manejo de animales en RuralData.
 
-document.addEventListener("DOMContentLoaded", function () {
+alCargarVistaPrivada(function () {
   const formAnimal = document.getElementById("formAnimal");
   const categoria = document.getElementById("categoria");
 
@@ -55,6 +55,11 @@ async function registrarAnimal(event) {
   }
 
   const sexoAutomatico = determinarSexoPorCategoria(categoria);
+  await window.RuralDataMvp?.listo;
+  if (window.RuralDataMvp?.escritor === false) {
+    mostrarMensajeRegistroAnimal("Edición bloqueada. Cerrá la otra pestaña de esta cuenta o verificá que el navegador permita Web Locks.", "warning");
+    return;
+  }
   const animales = obtenerAnimales();
 
   const existeAnimal = existeAnimalRegistrado(
@@ -196,33 +201,12 @@ function buscarAnimal() {
   }
 
   const animales = obtenerAnimales();
-  const valorNormalizado = normalizarTextoAnimal(valorBusqueda);
-
-  let animalEncontrado = null;
-
-  for (let i = 0; i < animales.length; i++) {
-    const animal = animales[i];
-
-    const caravanaVisual = normalizarTextoAnimal(animal.caravanaVisual || "");
-    const codigoRFID = normalizarTextoAnimal(animal.codigoRFID || "");
-    const ultimosOchoRFID = codigoRFID.length >= 8
-      ? codigoRFID.slice(-8)
-      : "";
-
-    if (
-      caravanaVisual === valorNormalizado ||
-      codigoRFID === valorNormalizado ||
-      ultimosOchoRFID === valorNormalizado
-    ) {
-      animalEncontrado = animal;
-      break;
-    }
-  }
-
-  if (!animalEncontrado) {
+  const coincidencias = buscarCoincidenciasFichaAnimal(valorBusqueda, animales);
+  const [animalEncontrado] = coincidencias;
+  if (coincidencias.length !== 1) {
     resultado.innerHTML = `
       <div class="alert alert-danger">
-        No se encontró ningún animal.
+        ${animalEncontrado ? MOTIVO_IDENTIDAD_SANITARIA : "No se encontró ningún animal."}
       </div>
     `;
     return;

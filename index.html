@@ -239,8 +239,48 @@
         <i class="bi bi-list-task"></i>
 
         <div>
-          <strong>Ver animales</strong>
-          <span>Listado general del rodeo</span>
+          <strong>Ver animales / Pesajes</strong>
+          <span>Listado del rodeo y pesajes por animal</span>
+        </div>
+      </a>
+
+      <a href="pages/buscar-animal.html" class="app-rural-side-item">
+        <i class="bi bi-search"></i>
+        <div>
+          <strong>Buscar caravana / RFID</strong>
+          <span>Consultar la ficha del animal</span>
+        </div>
+      </a>
+
+      <a href="pages/sanidad.html" class="app-rural-side-item">
+        <i class="bi bi-heart-pulse"></i>
+        <div>
+          <strong>Sanidad</strong>
+          <span>Registrar tratamientos y controles</span>
+        </div>
+      </a>
+
+      <a href="pages/reproduccion.html" class="app-rural-side-item">
+        <i class="bi bi-clipboard2-pulse"></i>
+        <div>
+          <strong>Reproducción / Pariciones</strong>
+          <span>Seguimiento reproductivo del rodeo</span>
+        </div>
+      </a>
+
+      <a href="pages/listar-controles.html" class="app-rural-side-item">
+        <i class="bi bi-list-task"></i>
+        <div>
+          <strong>Ver controles</strong>
+          <span>Historial de controles sanitarios</span>
+        </div>
+      </a>
+
+      <a href="pages/resumen.html" class="app-rural-side-item">
+        <i class="bi bi-bar-chart-line"></i>
+        <div>
+          <strong>Resumen</strong>
+          <span>Consultar el resumen del establecimiento</span>
         </div>
       </a>
 
@@ -280,18 +320,35 @@
         </div>
       </a>
 
-      <button type="button" class="app-rural-side-item" disabled>
-        <i class="bi bi-file-earmark-arrow-down"></i>
+      <button type="button" id="btnAbrirExportacionTxt" class="app-rural-side-item" aria-haspopup="dialog" aria-controls="dialogoExportacionTxt">
+        <i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i>
 
         <div>
           <strong>Descargar TXT</strong>
-          <span>Exportar datos cargados</span>
+          <span>Exportar animales del establecimiento</span>
         </div>
       </button>
 
     </nav>
 
   </aside>
+
+  <dialog id="dialogoExportacionTxt" class="rural-exportar-txt" aria-labelledby="tituloExportacionTxt" aria-describedby="descripcionExportacionTxt">
+    <h2 id="tituloExportacionTxt" class="h4">Descargar TXT</h2>
+    <p id="descripcionExportacionTxt">La fecha y hora corresponden a la descarga del registro. La aptitud para embarque se consulta por separado.</p>
+    <dl class="rural-exportar-txt-totales">
+      <div><dt>Registrados</dt><dd id="totalExportacionTxt">—</dd></div>
+      <div><dt>Exportables</dt><dd id="validosExportacionTxt">—</dd></div>
+      <div><dt>Por revisar</dt><dd id="bloqueadosExportacionTxt">—</dd></div>
+    </dl>
+    <p id="estadoExportacionGeneralTxt" role="status"></p>
+    <ul id="motivosExportacionTxt" class="ps-3" hidden></ul>
+    <p id="fechaExportacionTxt"></p>
+    <form method="dialog" class="d-flex gap-2 flex-wrap justify-content-end">
+      <button type="submit" class="btn btn-outline-secondary" autofocus>Cerrar</button>
+      <button type="button" id="btnDescargarExportacionTxt" class="btn btn-success" disabled>Descargar TXT</button>
+    </form>
+  </dialog>
 
   <nav class="app-rural-bottom-nav">
     <a href="index.html" class="active">
@@ -326,6 +383,7 @@
   <script src="js/storage.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/app.js"></script>
+  <script type="module" src="js/exportar-txt.js"></script>
 </body>
 
 </html>

@@ -31,7 +31,7 @@
                 </h1>
 
                 <p class="mb-0">
-                    Armá un lote, leé animales por caravana o RFID y separá automáticamente aptos y no aptos.
+                    Armá un lote y revisá la aptitud de sus integrantes. La preparación del lote es preventiva.
                 </p>
             </div>
         </section>
@@ -151,7 +151,7 @@
                     </div>
                 </div>
 
-                <div class="row g-2 mb-3">
+                <div class="row g-2 mb-3" aria-label="Resumen del lote" aria-live="polite">
 
                     <div class="col-4">
                         <div class="card">
@@ -184,8 +184,8 @@
                     <div class="col-4">
                         <div class="card">
                             <div class="card-body p-3 text-center">
-                                <small class="d-block text-muted">
-                                    No aptos
+                                <small class="d-block text-muted text-break">
+                                    Bloqueados
                                 </small>
 
                                 <strong id="totalNoAptosLoteEmbarque">
@@ -214,7 +214,7 @@
                     </button>
                 </form>
 
-                <div id="resultadoLecturaLoteEmbarque" class="mb-3"></div>
+                <div id="resultadoLecturaLoteEmbarque" class="mb-3" role="status"></div>
 
                 <div class="card mb-3">
                     <div class="card-body p-3">
@@ -234,14 +234,17 @@
                     </div>
                 </div>
 
-                <div id="resultadoLecturaLoteEmbarque" class="mb-3"></div>
-
-
+                <p id="estadoExportacionLoteEmbarque" class="mb-2 text-body" role="status">Agregá animales para preparar el TXT del lote.</p>
+                <div id="enlacesExportacionBloqueadaLote" class="mb-2" hidden>
+                    <a class="me-3" href="#animalesBloqueadosLote">Ver bloqueados</a>
+                    <a href="#estadoSincronizacionMvp">Ir a sincronización</a>
+                </div>
 
                 <div class="d-flex flex-wrap gap-2 mb-3">
-                    <button type="button" id="btnExportarTxtLoteEmbarque" class="btn btn-outline-success">
+                    <button type="button" id="btnExportarTxtLoteEmbarque" class="btn btn-outline-success"
+                        aria-describedby="estadoExportacionLoteEmbarque" disabled>
                         <i class="bi bi-download"></i>
-                        Exportar
+                        Exportar TXT
                     </button>
 
                     <button type="button" id="btnCerrarLoteEmbarque" class="btn btn-outline-secondary">
@@ -263,7 +266,7 @@
                     <div id="listaAnimalesAptosLoteEmbarque" class="d-grid gap-2"></div>
                 </section>
 
-                <section>
+                <section id="animalesBloqueadosLote">
                     <h3 class="h6 mb-2">
                         No aptos
                     </h3>

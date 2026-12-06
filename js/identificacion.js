@@ -3,8 +3,9 @@
 // y manejar pesajes del animal.
 
 let animalBuscadoActual = null;
+let lecturaFichaActual = "";
 
-document.addEventListener("DOMContentLoaded", function () {
+alCargarVistaPrivada(function () {
   inicializarBusquedaAnimal();
   inicializarDatosCabeceraIdentificacion();
 });
@@ -26,7 +27,8 @@ function inicializarBusquedaAnimal() {
     inputBusqueda.addEventListener("input", function () {
       const valor = inputBusqueda.value.trim();
 
-      if (valor.length === 0) {
+      if (valor !== lecturaFichaActual) {
+        animalBuscadoActual = null;
         limpiarResultadoBusquedaAnimal();
       }
     });
@@ -42,17 +44,22 @@ function buscarAnimalDesdeFormulario() {
   const identificacion = inputBusqueda.value.trim();
 
   if (identificacion.length === 0) {
+    animalBuscadoActual = null;
+    limpiarResultadoBusquedaAnimal();
     mostrarMensajeBusquedaAnimal("Debe ingresar una caravana o RFID.", "warning");
     return;
   }
 
-  const animal = buscarAnimalPorIdentificacionCompacta(identificacion);
+  const animales = obtenerAnimales({incluirBajas:true});
+  const coincidencias = buscarCoincidenciasFichaAnimal(identificacion, animales);
+  const [animal] = coincidencias;
 
-  if (!animal) {
+  if (!animal || coincidencias.length !== 1 || !animal.id ||
+      animales.filter(item => item.id === animal.id).length !== 1) {
     animalBuscadoActual = null;
 
     mostrarMensajeBusquedaAnimal(
-      "No se encontró un animal registrado con esa caravana o RFID.",
+      !animal ? "No se encontró un animal registrado con esa caravana o RFID." : MOTIVO_IDENTIDAD_SANITARIA,
       "warning"
     );
 
@@ -63,42 +70,11 @@ function buscarAnimalDesdeFormulario() {
   }
 
   animalBuscadoActual = animal;
+  lecturaFichaActual = identificacion;
 
   mostrarMensajeBusquedaAnimal("Animal encontrado correctamente.", "success");
   mostrarAnimalCompacto(animal);
   prepararInputBusquedaAnimal();
-}
-
-// Busca animal por caravana, RFID completo o últimos 8 dígitos.
-function buscarAnimalPorIdentificacionCompacta(identificacion) {
-  const animales = obtenerAnimales();
-
-  const identificacionNormalizada = normalizarTextoIdentificacion(identificacion);
-  const ultimosOchoBusqueda = obtenerUltimosOchoDigitosIdentificacion(identificacion);
-
-  for (let i = 0; i < animales.length; i++) {
-    const animal = animales[i];
-
-    const caravanaVisual = animal.caravanaVisual ? animal.caravanaVisual.trim() : "";
-    const codigoRFID = animal.codigoRFID ? animal.codigoRFID.trim() : "";
-
-    const caravanaNormalizada = normalizarTextoIdentificacion(caravanaVisual);
-    const rfidNormalizado = normalizarTextoIdentificacion(codigoRFID);
-
-    const caravanaOcho = obtenerUltimosOchoDigitosIdentificacion(caravanaVisual);
-    const rfidOcho = obtenerUltimosOchoDigitosIdentificacion(codigoRFID);
-
-    if (
-      caravanaNormalizada === identificacionNormalizada ||
-      rfidNormalizado === identificacionNormalizada ||
-      caravanaOcho === ultimosOchoBusqueda ||
-      rfidOcho === ultimosOchoBusqueda
-    ) {
-      return animal;
-    }
-  }
-
-  return null;
 }
 
 // Muestra una línea compacta del animal.
@@ -129,7 +105,7 @@ function mostrarAnimalCompacto(animal) {
         <button
           type="button"
           class="animal-linea-icon-btn"
-          onclick="desplegarFichaAnimal('${animal.id}')"
+          onclick="desplegarFichaAnimal(${argumentoEventoMvp(animal.id)})"
           title="Ver ficha"
         >
           <i class="bi bi-file-earmark-text"></i>
@@ -147,7 +123,7 @@ function mostrarAnimalCompacto(animal) {
         <button
           type="button"
           class="animal-linea-peso-btn"
-          onclick="desplegarPesajesAnimalIdentificacion('${animal.id}')"
+          onclick="desplegarPesajesAnimalIdentificacion(${argumentoEventoMvp(animal.id)})"
           title="Pesajes del animal"
         >
           ${escaparHTMLIdentificacion(textoPeso)}
@@ -161,13 +137,13 @@ function mostrarAnimalCompacto(animal) {
     </article>
 
     <section id="fichaAnimalDesplegada" class="d-none animal-ficha-listado"></section>
-    <section id="pesajesAnimalBusqueda_${animal.id}" class="d-none animal-ficha-listado"></section>
+    <section id="pesajesAnimalBusqueda_${escaparTextoMvp(animal.id)}" class="d-none animal-ficha-listado"></section>
   `;
 }
 
 // Despliega la ficha completa.
 function desplegarFichaAnimal(idAnimal) {
-  const animal = obtenerAnimalPorId(idAnimal);
+  const animal = obtenerAnimalPorId(idAnimal, {incluirBajas:true});
   const ficha = document.getElementById("fichaAnimalDesplegada");
 
   if (!animal || !ficha) return;
@@ -197,7 +173,7 @@ function desplegarFichaAnimal(idAnimal) {
             </h2>
 
             <p class="text-muted mb-0">
-              Podés completar o corregir datos pendientes.
+              ${animal.eliminado_en ? "Ficha de baja · solo consulta." : "Podés completar o corregir datos pendientes."}
             </p>
           </div>
 
@@ -350,7 +326,9 @@ function desplegarFichaAnimal(idAnimal) {
 
   const formEditar = document.getElementById("formEditarAnimalBuscado");
 
-  if (formEditar) {
+  if (formEditar && animal.eliminado_en) {
+    for (const control of formEditar.elements) control.disabled = true;
+  } else if (formEditar) {
     formEditar.addEventListener("submit", function (event) {
       event.preventDefault();
       guardarCambiosAnimalBuscado(idAnimal);
@@ -360,6 +338,7 @@ function desplegarFichaAnimal(idAnimal) {
 
 // Guarda los cambios del animal.
 function guardarCambiosAnimalBuscado(idAnimal) {
+  if (!animalDisponibleParaEditar(idAnimal)) return;
   const animales = obtenerAnimales();
 
   for (let i = 0; i < animales.length; i++) {
@@ -395,7 +374,7 @@ function guardarCambiosAnimalBuscado(idAnimal) {
 
 // Despliega panel de pesajes.
 function desplegarPesajesAnimalIdentificacion(idAnimal) {
-  const animal = obtenerAnimalPorId(idAnimal);
+  const animal = obtenerAnimalPorId(idAnimal, {incluirBajas:true});
   const panel = document.getElementById("pesajesAnimalBusqueda_" + idAnimal);
 
   if (!animal || !panel) return;
@@ -413,7 +392,10 @@ function desplegarPesajesAnimalIdentificacion(idAnimal) {
 
   const formPesaje = document.getElementById("formPesajeAnimalBusqueda_" + idAnimal);
 
-  if (formPesaje) {
+  if (formPesaje && animal.eliminado_en) {
+    formPesaje.hidden = true;
+    for (const boton of panel.querySelectorAll('button[onclick^="editarPesaje"], button[onclick^="eliminarPesaje"]')) boton.hidden = true;
+  } else if (formPesaje) {
     formPesaje.addEventListener("submit", function (event) {
       event.preventDefault();
       guardarPesajeAnimalIdentificacion(idAnimal);
@@ -437,7 +419,7 @@ function crearPanelPesajesAnimalIdentificacion(animal) {
       <div class="pesaje-ultimo-card mb-3">
         <span>Último pesaje</span>
         <strong>${formatearPesoIdentificacion(ultimoPesaje.pesoKg)}</strong>
-        <small>${formatearFechaIdentificacion(ultimoPesaje.fecha)}</small>
+        <small>${escaparTextoMvp(formatearFechaIdentificacion(ultimoPesaje.fecha))}</small>
       </div>
     `;
   }
@@ -464,7 +446,7 @@ function crearPanelPesajesAnimalIdentificacion(animal) {
           <button
             type="button"
             class="btn btn-outline-secondary btn-sm"
-            onclick="replegarPesajesAnimalIdentificacion('${animal.id}')"
+            onclick="replegarPesajesAnimalIdentificacion(${argumentoEventoMvp(animal.id)})"
           >
             Replegar
           </button>
@@ -472,27 +454,27 @@ function crearPanelPesajesAnimalIdentificacion(animal) {
 
         ${bloqueUltimo}
 
-        <div id="mensajePesajeAnimalBusqueda_${animal.id}" class="mb-3"></div>
+        <div id="mensajePesajeAnimalBusqueda_${escaparTextoMvp(animal.id)}" class="mb-3"></div>
 
-        <form id="formPesajeAnimalBusqueda_${animal.id}" class="card pesaje-form-card mb-4">
+        <form id="formPesajeAnimalBusqueda_${escaparTextoMvp(animal.id)}" class="card pesaje-form-card mb-4">
           <div class="card-body">
 
-            <input type="hidden" id="pesajeEditandoBusqueda_${animal.id}" value="" />
+            <input type="hidden" id="pesajeEditandoBusqueda_${escaparTextoMvp(animal.id)}" value="" />
 
-            <h3 class="h6 mb-3" id="tituloFormPesajeBusqueda_${animal.id}">
+            <h3 class="h6 mb-3" id="tituloFormPesajeBusqueda_${escaparTextoMvp(animal.id)}">
               Agregar pesaje
             </h3>
 
             <div class="row g-3">
 
               <div class="col-12 col-md-4">
-                <label for="fechaPesajeBusqueda_${animal.id}" class="form-label">
+                <label for="fechaPesajeBusqueda_${escaparTextoMvp(animal.id)}" class="form-label">
                   Fecha
                 </label>
 
                 <input
                   type="date"
-                  id="fechaPesajeBusqueda_${animal.id}"
+                  id="fechaPesajeBusqueda_${escaparTextoMvp(animal.id)}"
                   class="form-control"
                   value="${obtenerFechaHoyIdentificacion()}"
                   required
@@ -500,13 +482,13 @@ function crearPanelPesajesAnimalIdentificacion(animal) {
               </div>
 
               <div class="col-12 col-md-4">
-                <label for="pesoKgBusqueda_${animal.id}" class="form-label">
+                <label for="pesoKgBusqueda_${escaparTextoMvp(animal.id)}" class="form-label">
                   Peso en kg
                 </label>
 
                 <input
                   type="number"
-                  id="pesoKgBusqueda_${animal.id}"
+                  id="pesoKgBusqueda_${escaparTextoMvp(animal.id)}"
                   class="form-control"
                   min="1"
                   step="0.1"
@@ -516,13 +498,13 @@ function crearPanelPesajesAnimalIdentificacion(animal) {
               </div>
 
               <div class="col-12 col-md-4">
-                <label for="observacionPesajeBusqueda_${animal.id}" class="form-label">
+                <label for="observacionPesajeBusqueda_${escaparTextoMvp(animal.id)}" class="form-label">
                   Observación
                 </label>
 
                 <input
                   type="text"
-                  id="observacionPesajeBusqueda_${animal.id}"
+                  id="observacionPesajeBusqueda_${escaparTextoMvp(animal.id)}"
                   class="form-control"
                   placeholder="Opcional"
                 />
@@ -533,7 +515,7 @@ function crearPanelPesajesAnimalIdentificacion(animal) {
             <div class="d-flex flex-wrap gap-2 mt-3">
               <button
                 type="submit"
-                id="btnGuardarPesajeBusqueda_${animal.id}"
+                id="btnGuardarPesajeBusqueda_${escaparTextoMvp(animal.id)}"
                 class="btn btn-success"
               >
                 Guardar pesaje
@@ -541,9 +523,9 @@ function crearPanelPesajesAnimalIdentificacion(animal) {
 
               <button
                 type="button"
-                id="btnCancelarEdicionPesajeBusqueda_${animal.id}"
+                id="btnCancelarEdicionPesajeBusqueda_${escaparTextoMvp(animal.id)}"
                 class="btn btn-outline-secondary d-none"
-                onclick="cancelarEdicionPesajeIdentificacion('${animal.id}')"
+                onclick="cancelarEdicionPesajeIdentificacion(${argumentoEventoMvp(animal.id)})"
               >
                 Cancelar edición
               </button>
@@ -587,7 +569,7 @@ function crearBloqueHistorialPesajesIdentificacion(idAnimal, pesajes) {
       <div class="pesaje-historial-item">
         <div>
           <strong>${formatearPesoIdentificacion(pesaje.pesoKg)}</strong>
-          <span>${formatearFechaIdentificacion(pesaje.fecha)}</span>
+          <span>${escaparTextoMvp(formatearFechaIdentificacion(pesaje.fecha))}</span>
           <small>${escaparHTMLIdentificacion(pesaje.observaciones || "Sin observación")}</small>
         </div>
 
@@ -595,7 +577,7 @@ function crearBloqueHistorialPesajesIdentificacion(idAnimal, pesajes) {
           <button
             type="button"
             class="btn btn-outline-success btn-sm"
-            onclick="editarPesajeAnimalIdentificacion('${idAnimal}', '${pesaje.id}')"
+            onclick="editarPesajeAnimalIdentificacion(${argumentoEventoMvp(idAnimal)}, ${argumentoEventoMvp(pesaje.id)})"
           >
             Editar
           </button>
@@ -603,7 +585,7 @@ function crearBloqueHistorialPesajesIdentificacion(idAnimal, pesajes) {
           <button
             type="button"
             class="btn btn-outline-danger btn-sm"
-            onclick="eliminarPesajeAnimalIdentificacion('${idAnimal}', '${pesaje.id}')"
+            onclick="eliminarPesajeAnimalIdentificacion(${argumentoEventoMvp(idAnimal)}, ${argumentoEventoMvp(pesaje.id)})"
           >
             Eliminar
           </button>
@@ -728,6 +710,7 @@ function crearGraficaPesajesIdentificacion(pesajesAsc) {
 
 // Guarda pesaje.
 function guardarPesajeAnimalIdentificacion(idAnimal) {
+  if (!animalDisponibleParaEditar(idAnimal)) return;
   const inputFecha = document.getElementById("fechaPesajeBusqueda_" + idAnimal);
   const inputPeso = document.getElementById("pesoKgBusqueda_" + idAnimal);
   const inputObservacion = document.getElementById("observacionPesajeBusqueda_" + idAnimal);
@@ -753,8 +736,9 @@ function guardarPesajeAnimalIdentificacion(idAnimal) {
   const pesajes = obtenerPesajes();
 
   if (idEditando) {
+    if (!pesajes.some(pesaje => pesaje.id === idEditando && pesaje.animalId === idAnimal)) return;
     for (let i = 0; i < pesajes.length; i++) {
-      if (pesajes[i].id === idEditando) {
+      if (pesajes[i].id === idEditando && pesajes[i].animalId === idAnimal) {
         pesajes[i].fecha = fecha;
         pesajes[i].pesoKg = pesoKg;
         pesajes[i].observaciones = observaciones;
@@ -790,6 +774,7 @@ function guardarPesajeAnimalIdentificacion(idAnimal) {
 
 // Edita pesaje.
 function editarPesajeAnimalIdentificacion(idAnimal, idPesaje) {
+  if (!animalDisponibleParaEditar(idAnimal)) return;
   const pesajes = obtenerPesajes();
   let pesajeEncontrado = null;
 
@@ -840,6 +825,7 @@ function cancelarEdicionPesajeIdentificacion(idAnimal) {
 
 // Elimina pesaje.
 function eliminarPesajeAnimalIdentificacion(idAnimal, idPesaje) {
+  if (!animalDisponibleParaEditar(idAnimal)) return;
   const confirmar = confirm("¿Eliminar este pesaje?");
 
   if (!confirmar) return;
@@ -848,7 +834,7 @@ function eliminarPesajeAnimalIdentificacion(idAnimal, idPesaje) {
   const nuevosPesajes = [];
 
   for (let i = 0; i < pesajes.length; i++) {
-    if (pesajes[i].id !== idPesaje) {
+    if (pesajes[i].id !== idPesaje || pesajes[i].animalId !== idAnimal) {
       nuevosPesajes.push(pesajes[i]);
     }
   }
@@ -911,7 +897,7 @@ function mostrarMensajePesajeIdentificacion(idAnimal, texto, tipo) {
 
   contenedor.innerHTML = `
     <div class="alert alert-${tipo} mb-0">
-      ${texto}
+      ${escaparTextoMvp(texto)}
     </div>
   `;
 }
@@ -1023,16 +1009,18 @@ function formatearFechaIdentificacion(fechaISO) {
 }
 
 // Obtiene animal por id.
-function obtenerAnimalPorId(idAnimal) {
-  const animales = obtenerAnimales();
+function obtenerAnimalPorId(idAnimal, opciones) {
+  const coincidencias = obtenerAnimales(opciones).filter(animal => animal.id === idAnimal);
+  return coincidencias.length === 1 ? coincidencias[0] : null;
+}
 
-  for (let i = 0; i < animales.length; i++) {
-    if (animales[i].id === idAnimal) {
-      return animales[i];
-    }
+function animalDisponibleParaEditar(idAnimal) {
+  if (!obtenerAnimalPorId(idAnimal)) return false;
+  if (window.RuralDataMvp?.estadoIdentificaciones?.()?.conflictos?.has(idAnimal)) {
+    mostrarMensajeBusquedaAnimal(MOTIVO_IDENTIDAD_EN_CONFLICTO, "warning");
+    return false;
   }
-
-  return null;
+  return true;
 }
 
 // Crea opciones de categoría.
@@ -1237,13 +1225,6 @@ function obtenerFechaSinHoraIdentificacion(fecha) {
   );
 }
 
-// Normaliza texto.
-function normalizarTextoIdentificacion(valor) {
-  if (!valor) return "";
-
-  return String(valor).trim().toUpperCase();
-}
-
 // Obtiene últimos 8 dígitos.
 function obtenerUltimosOchoDigitosIdentificacion(valor) {
   if (!valor) return "";
@@ -1274,7 +1255,7 @@ function mostrarMensajeBusquedaAnimal(texto, tipo) {
 
   mensaje.innerHTML = `
     <div class="alert alert-${tipo} mb-0">
-      ${texto}
+      ${escaparTextoMvp(texto)}
     </div>
   `;
 }

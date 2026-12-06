@@ -3,12 +3,38 @@
 let datosRotativosCabecera = [];
 let indiceDatoRotativo = 0;
 
-document.addEventListener("DOMContentLoaded", function () {
-  actualizarDashboard();
-  inicializarFotoPerfil();
+alCargarVistaPrivada(function () {
   inicializarMenuLateral();
+  inicializarFotoPerfil();
   inicializarDatosVivosCabecera();
+  inicializarResumenDashboard();
 });
+
+// El menú no depende del lock ni de la disponibilidad de los datos productivos.
+function inicializarResumenDashboard() {
+  document.addEventListener('ruraldata:datos', refrescarResumenDashboard);
+  document.addEventListener('ruraldata:lista', refrescarResumenDashboard);
+  window.addEventListener('pageshow', refrescarResumenDashboard);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refrescarResumenDashboard();
+  });
+  window.addEventListener('storage', event => {
+    if (!obtenerSesion()?.autenticacionMvp) return;
+    const espacio = obtenerEstablecimientoActivo();
+    const claves = [
+      obtenerClavePorEstablecimiento(STORAGE_KEYS.sanidad),
+      obtenerClavePorEstablecimiento(STORAGE_KEYS.reproduccion),
+      'ruraldata_mvp_v1_' + espacio
+    ];
+    if (claves.includes(event.key)) refrescarResumenDashboard();
+  });
+  refrescarResumenDashboard();
+}
+
+function refrescarResumenDashboard() {
+  if (!window.RuralDataMvp || !obtenerSesion()?.autenticacionMvp) return;
+  actualizarDashboard();
+}
 
 // Actualiza los números, bienvenida y gráficas del inicio.
 function actualizarDashboard() {
@@ -177,7 +203,7 @@ function inicializarFotoPerfil() {
     return;
   }
 
-  cargarFotoPerfilGuardada(sesion, fotoPerfilUsuario, iconoPerfilUsuario);
+  cargarFotoPerfilGuardada(fotoPerfilUsuario, iconoPerfilUsuario);
 
   inputFotoPerfil.addEventListener("change", function () {
     const archivo = inputFotoPerfil.files[0];
@@ -193,9 +219,10 @@ function inicializarFotoPerfil() {
     const lector = new FileReader();
 
     lector.onload = function (evento) {
+      if (obtenerSesion() !== sesion) return;
       const imagenBase64 = evento.target.result;
 
-      guardarFotoPerfil(sesion, imagenBase64);
+      guardarFotoPerfil(imagenBase64);
       mostrarFotoPerfil(imagenBase64, fotoPerfilUsuario, iconoPerfilUsuario);
       cerrarMenuLateral();
     };
@@ -205,7 +232,9 @@ function inicializarFotoPerfil() {
 }
 
 // Carga la foto guardada desde localStorage.
-function cargarFotoPerfilGuardada(sesion, fotoPerfilUsuario, iconoPerfilUsuario) {
+function cargarFotoPerfilGuardada(fotoPerfilUsuario, iconoPerfilUsuario) {
+  const sesion = obtenerSesion();
+  if (!sesion) return;
   const claveFoto = obtenerClaveFotoPerfil(sesion);
   const fotoGuardada = localStorage.getItem(claveFoto);
 
@@ -215,7 +244,9 @@ function cargarFotoPerfilGuardada(sesion, fotoPerfilUsuario, iconoPerfilUsuario)
 }
 
 // Guarda la foto de perfil por usuario.
-function guardarFotoPerfil(sesion, imagenBase64) {
+function guardarFotoPerfil(imagenBase64) {
+  const sesion = obtenerSesion();
+  if (!sesion) return;
   const claveFoto = obtenerClaveFotoPerfil(sesion);
 
   localStorage.setItem(claveFoto, imagenBase64);
@@ -456,10 +487,10 @@ function calcularAlertasPariciones(reproduccion) {
 
 // Cuenta registros agrupados por un campo.
 function contarPorCampo(lista, campo) {
-  const resultado = {};
+  const resultado = Object.create(null);
 
   for (let i = 0; i < lista.length; i++) {
-    let valor = lista[i][campo];
+    let valor = String(lista[i][campo] ?? "");
 
     if (!valor || valor.trim() === "") {
       valor = "Sin dato";
@@ -508,17 +539,22 @@ function crearGraficaBarras(idContenedor, datos) {
     const fila = document.createElement("div");
     fila.className = "app-rural-chart-row";
 
-    fila.innerHTML = `
-      <div class="app-rural-chart-info">
-        <span>${nombre}</span>
-        <span>${cantidad} · ${porcentaje}%</span>
-      </div>
-
-      <div class="app-rural-chart-bar">
-        <div class="app-rural-chart-fill" style="width: ${porcentaje}%"></div>
-      </div>
-    `;
-
+    const info = document.createElement("div");
+    info.className = "app-rural-chart-info";
+    const etiqueta = document.createElement("span");
+    etiqueta.textContent = nombre;
+    const proporcion = document.createElement("span");
+    proporcion.textContent = `${cantidad} · ${porcentaje}%`;
+    info.appendChild(etiqueta);
+    info.appendChild(proporcion);
+    const barra = document.createElement("div");
+    barra.className = "app-rural-chart-bar";
+    const relleno = document.createElement("div");
+    relleno.className = "app-rural-chart-fill";
+    if (relleno.style) relleno.style.width = porcentaje + "%";
+    barra.appendChild(relleno);
+    fila.appendChild(info);
+    fila.appendChild(barra);
     contenedor.appendChild(fila);
   }
 }

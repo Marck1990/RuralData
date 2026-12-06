@@ -1,3 +1,4 @@
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -9,12 +10,13 @@ import { memoria } from './helpers.mjs';
 test('formularios originales de registro, listado y búsqueda usan la cola común sin fetch directo',async()=>{
   const storage=memoria();const persistencia=crearPersistencia({storage,establecimientoId:'campo-test'});
   const sessionStorage=memoria();
-  sessionStorage.setItem('ruraldata_sesion_productor_v2',JSON.stringify({id:'productor-test',establecimientoId:'campo-test',autenticacionMvp:true}));
+
   const campos=new Map();const elemento=id=>{if(!campos.has(id))campos.set(id,{value:'',reset(){},classList:{remove(){},add(){}},addEventListener(){}});return campos.get(id);};
   const context=vm.createContext({window:{RuralDataMvp:{listar:e=>persistencia.listar(e),guardar:(e,r)=>persistencia.guardarColeccion(e,r)}},
     localStorage:storage,sessionStorage,crypto:webcrypto,console,document:{addEventListener(){},getElementById:elemento},
     setTimeout(){},alert:mensaje=>assert.fail(mensaje),confirm:()=>true,fetch:()=>assert.fail('Sin fetch directo desde formularios')});
   for(const file of ['storage','animales','listados','identificacion'])vm.runInContext(readFileSync(new URL('../js/'+file+'.js',import.meta.url),'utf8'),context);
+  simularSesionVerificada(context, {id:'productor-test',establecimientoId:'campo-test',autenticacionMvp:true});
   for(const nombre of ['mostrarMensajeRegistroAnimal','mostrarSexoAutomatico','mostrarListadoAnimales','mostrarAnimalCompacto'])context[nombre]=()=>{};
   for(const [k,v]of Object.entries({caravanaVisual:'TEST-001',codigoRFID:'RFID-001',propietario:'Productor',campo:'Campo',categoria:'Vaca',raza:'Hereford',estado:'Activo',observaciones:'alta'}))elemento(k).value=v;
   await context.registrarAnimal({preventDefault(){}});

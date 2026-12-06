@@ -1,45 +1,128 @@
 // Cuentas independientes de productores y acceso local de la sesión activa.
 
+let cierreRemotoEnCurso;
+let verificacionSesion;
+let cierreSinMarcador;
+const canalSesion = typeof BroadcastChannel === 'function' ? new BroadcastChannel('ruraldata-sesion-v3') : null;
+
+function paginaPublicaSesion() {
+  return /\/(login|registro-usuario)\.html$/.test(window.location.pathname);
+}
+
+function ocultarVistaPrivada(oculta) {
+  document.body.hidden = oculta;
+  document.body.inert = oculta;
+  if (oculta) document.body.style?.setProperty('display', 'none', 'important');
+  else document.body.style?.removeProperty('display');
+}
+
+if (document.body && !paginaPublicaSesion()) ocultarVistaPrivada(true);
+
 document.addEventListener("DOMContentLoaded", () => {
-
-
   const formLogin = document.getElementById("formLogin");
   const formRegistroUsuario = document.getElementById("formRegistroUsuario");
 
   if (formLogin) {
     formLogin.addEventListener("submit", iniciarSesion);
+    void conBloqueoSesionRemota(finalizarCierreRemoto);
+    window.addEventListener("online", () => { void conBloqueoSesionRemota(finalizarCierreRemoto); });
   }
 
   if (formRegistroUsuario) {
     formRegistroUsuario.addEventListener("submit", registrarUsuario);
   }
 
-  protegerPagina();
-  mostrarUsuarioActivo();
-
-  aplicarAnimacionEntradaDashboard();
-
-  const btnCerrarSesion = document.getElementById("btnCerrarSesion");
-
-  if (btnCerrarSesion) {
-    btnCerrarSesion.addEventListener("click", cerrarSesion);
-  }
+  if (!paginaPublicaSesion()) void verificarSesionActual().then(verificada => {
+    if (!verificada || !obtenerSesion()) {
+      window.location.replace(obtenerRutaLogin());
+      return;
+    }
+    mostrarUsuarioActivo();
+    aplicarAnimacionEntradaDashboard();
+    document.getElementById("btnCerrarSesion")?.addEventListener("click", cerrarSesion);
+    ocultarVistaPrivada(false);
+  });
 });
 
-// La cookie valida la API; sessionStorage identifica solo la caché de esta pestaña.
+function perfilValido(perfil) {
+  return perfil?.autenticacionMvp === true &&
+    typeof perfil.id === 'string' && perfil.id &&
+    typeof perfil.establecimientoId === 'string' && perfil.establecimientoId;
+}
+
+function verificarSesionActual() {
+  if (obtenerSesion()) return Promise.resolve(true);
+  // Una autenticación explícita habilita esta pestaña. Cada documento confirma
+  // el ámbito con el servidor antes de usarlo para abrir la caché.
+  verificacionSesion ??= (async () => {
+    try {
+      if (paginaPublicaSesion() || cierrePendiente() || window.opener) return false;
+      const contexto = JSON.parse(sessionStorage.getItem(STORAGE_KEYS.sesion) || 'null');
+      if (!contexto?.revision?.startsWith('s-') || contexto.revision !== leerRevisionSesion() ||
+          window.name !== PREFIJO_PESTANA_SESION + contexto.revision ||
+          !perfilValido(contexto)) return false;
+      const respuesta = await fetch('/api/sesion', {
+        credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),
+        headers:{'X-RuralData-Usuario':contexto.id,'X-RuralData-Establecimiento':contexto.establecimientoId}
+      });
+      if (!respuesta.ok) {
+        if ([401,403].includes(respuesta.status)) cerrarSesionLocal();
+        return false;
+      }
+      const {ok,perfil} = await respuesta.json();
+      if (!ok || !perfilValido(perfil) || perfil.id !== contexto.id ||
+          perfil.establecimientoId !== contexto.establecimientoId ||
+          cierrePendiente() || contexto.revision !== leerRevisionSesion() ||
+          window.name !== PREFIJO_PESTANA_SESION + contexto.revision) return false;
+      revisionSesion = contexto.revision;
+      sesionVerificada = Object.freeze(perfil);
+      return true;
+    } catch { return false; }
+  })();
+  return verificacionSesion;
+}
+
+function escribirRevisionSesion(revision, duracion) {
+  try {
+    document.cookie = COOKIE_CONTEXTO_SESION + '=' + (revision || '') +
+      '; Path=/; Secure; SameSite=Strict; Max-Age=' + duracion;
+    return leerRevisionSesion() === revision;
+  } catch { return false; }
+}
+
 async function iniciarSesion(event) {
   event.preventDefault();
   const mensaje=document.getElementById('mensajeLogin');
   const boton=document.getElementById('btnIngresarLogin');
+  if (boton.disabled) return;
   boton.disabled=true;
   try {
-    const response=await fetch('/api/sesion',{method:'POST',credentials:'same-origin',cache:'no-store',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({email:document.getElementById('usuario').value.trim(),password:document.getElementById('password').value}),
-      signal:AbortSignal.timeout(15000)});
-    const datos=await response.json();
-    if(!response.ok || !datos.ok)throw new Error(datos.error || 'No se pudo iniciar sesión');
-    guardarSesion(datos.perfil);
+    await conBloqueoSesionRemota(async () => {
+      if (!await finalizarCierreRemoto()) throw new Error('La sesión local está cerrada. Conectate para finalizar el cierre anterior e iniciar sesión.');
+      const response=await fetch('/api/sesion',{method:'POST',credentials:'same-origin',cache:'no-store',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({email:document.getElementById('usuario').value.trim(),password:document.getElementById('password').value}),
+        signal:AbortSignal.timeout(15000)});
+      const datos=await response.json();
+      if(!response.ok || !datos.ok)throw new Error(datos.error || 'No se pudo iniciar sesión');
+      if (cierrePendiente()) throw new Error('Se solicitó cerrar la sesión. Volvé a iniciar sesión.');
+      const {perfil} = datos;
+      if (!perfilValido(perfil)) throw new Error('El servicio no confirmó la cuenta.');
+      const revocada = leerRevisionSesion();
+      const revision = 's-' + crypto.randomUUID();
+      canalSesion?.postMessage({revocada});
+      if (!escribirRevisionSesion(revision, 43200)) {
+        cerrarSesionLocal();
+        throw new Error('El navegador no pudo habilitar esta sesión. Verificá que permita cookies.');
+      }
+      sessionStorage.setItem(STORAGE_KEYS.sesion, JSON.stringify({
+        id:perfil.id,establecimientoId:perfil.establecimientoId,autenticacionMvp:true,revision
+      }));
+      window.name = PREFIJO_PESTANA_SESION + revision;
+      revisionSesion = revision;
+      sesionVerificada = Object.freeze(perfil);
+      if (window.opener) window.opener = null;
+    });
     document.getElementById('password').value='';
     mostrarTransicionLogin(()=>{window.location.href='index.html';});
   } catch(error) {
@@ -109,7 +192,9 @@ function mostrarTransicionLogin(callback) {
 async function registrarUsuario(event) {
   event.preventDefault();
   const mensaje=document.getElementById('mensajeRegistroUsuario');
-  const boton=document.getElementById('btnRegistrarProductor');boton.disabled=true;
+  const boton=document.getElementById('btnRegistrarProductor');
+  if (boton.disabled) return;
+  boton.disabled=true;
   try {
     const respuesta=await fetch('/api/registro',{method:'POST',credentials:'same-origin',cache:'no-store',
       headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(15000),
@@ -124,26 +209,11 @@ async function registrarUsuario(event) {
   finally{boton.disabled=false;}
 }
 
-function protegerPagina() {
-  const ruta = window.location.pathname;
-  const esLogin = ruta.includes("login.html");
-  const esRegistro = ruta.includes("registro-usuario.html");
-  const esPaginaPublica = esLogin || esRegistro;
-
-  const sesion = obtenerSesion();
-
-  if (!sesion?.autenticacionMvp && !esPaginaPublica) {
-    window.location.href = obtenerRutaLogin();
-  }
-
-
-}
-
 function mostrarUsuarioActivo() {
   const sesion = obtenerSesion();
   const contenedor = document.getElementById("usuarioActivo");
 
-  if (!sesion || !contenedor) return;
+  if (!sesion?.autenticacionMvp || !contenedor) return;
 
   const ruta = window.location.pathname;
   const esPaginaInterna = ruta.includes("/pages/");
@@ -186,7 +256,7 @@ function mostrarUsuarioActivo() {
     <div class="app-rural-user-card">
 
       <div class="app-rural-user-card-info">
-        <strong>Productor</strong>
+        <strong>${escaparTextoMvp(sesion.nombre || "Productor")}</strong>
         <span>Cuenta del productor</span>
       </div>
 
@@ -382,16 +452,73 @@ function obtenerFaseLunarWidgetAccion(fecha) {
 
 
 
-async function cerrarSesion() {
-  try {
-    const perfil=obtenerSesion();
-    const headers=perfil ? {'X-RuralData-Usuario':perfil.id,'X-RuralData-Establecimiento':perfil.establecimientoId} : {};
-    const response=await fetch('/api/sesion',{method:'DELETE',headers,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)});
-    if(!response.ok && response.status!==401)throw new Error();
-    cerrarSesionLocal();window.location.href=obtenerRutaLogin();
-  } catch {
-    alert('No se pudo cerrar la sesión del servidor. Volvé a intentar cuando haya conexión; los datos locales se conservan.');
+function cerrarSesion() {
+  if (!obtenerSesion()) {
+    vencioContextoSesion();
+    return;
   }
+  const revocada = revisionSesion;
+  cerrarSesionLocal();
+  ocultarVistaPrivada(true);
+
+  const cierre = 'c-' + crypto.randomUUID();
+  const cookieGuardada = escribirRevisionSesion(cierre, 43200);
+  try { localStorage.setItem(STORAGE_KEYS.cierreRemoto, cierre); }
+  catch { /* La revisión de cierre en la cookie no consume cuota de localStorage. */ }
+  if (!cookieGuardada && !leerMarcadorCierre()) cierreSinMarcador = cierre;
+  canalSesion?.postMessage({revocada});
+  if (cierreSinMarcador) {
+    // Mantener la vista cerrada y retener aquí el reintento si ambos soportes fallan.
+    void recuperarCierreSinMarcador();
+  } else {
+    window.location.replace(obtenerRutaLogin());
+  }
+}
+
+function vencioContextoSesion(event) {
+  if (!sesionVerificada || (event?.data?.revocada !== revisionSesion && obtenerSesion())) return;
+  cerrarSesionLocal();
+  if (!paginaPublicaSesion()) {
+    ocultarVistaPrivada(true);
+    window.location.replace(obtenerRutaLogin());
+  }
+}
+
+window.addEventListener?.('storage', vencioContextoSesion);
+window.addEventListener?.('focus', vencioContextoSesion);
+document.addEventListener('visibilitychange', vencioContextoSesion);
+if (canalSesion) canalSesion.onmessage = vencioContextoSesion;
+
+async function recuperarCierreSinMarcador() {
+  if (!cierreSinMarcador) return;
+  if (await conBloqueoSesionRemota(finalizarCierreRemoto)) window.location.replace(obtenerRutaLogin());
+}
+window.addEventListener?.('online', recuperarCierreSinMarcador);
+
+function conBloqueoSesionRemota(fn) {
+  return navigator.locks ? navigator.locks.request('ruraldata-sesion-remota', {}, fn) : fn();
+}
+
+function cierrePendiente() {
+  const revision = leerRevisionSesion();
+  return leerMarcadorCierre() || (revision?.startsWith('c-') ? revision : cierreSinMarcador);
+}
+
+function finalizarCierreRemoto() {
+  const cierre = cierrePendiente();
+  if (!cierre) return Promise.resolve(true);
+  if (!cierreRemotoEnCurso) {
+    cierreRemotoEnCurso = fetch('/api/sesion', {
+      method:'DELETE',credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)
+    }).then(response => {
+      if (!response.ok && response.status !== 401) return false;
+      if (leerMarcadorCierre() === cierre) localStorage.removeItem(STORAGE_KEYS.cierreRemoto);
+      if (leerRevisionSesion() === cierre) escribirRevisionSesion(null, 0);
+      if (cierreSinMarcador === cierre) cierreSinMarcador = undefined;
+      return !cierrePendiente();
+    }).catch(() => false).finally(() => { cierreRemotoEnCurso = undefined; });
+  }
+  return cierreRemotoEnCurso;
 }
 
 function obtenerRutaLogin() {
@@ -570,12 +697,4 @@ function animarAccionMenuLateralRuralData(enlace) {
 document.addEventListener("DOMContentLoaded", function () {
   insertarLenguetaInternaRuralData();
   inicializarTransicionesRuralData();
-});
-// Solo reanuda la sesión local de esta pestaña, nunca una cuenta ajena guardada.
-document.addEventListener('DOMContentLoaded',()=>{
-  const form=document.getElementById('formLogin');
-  if(!form || !obtenerSesion()?.autenticacionMvp)return;
-  const boton=document.createElement('button');boton.type='button';boton.className='btn btn-outline-secondary';boton.textContent='Continuar con datos de esta sesión';
-  boton.onclick=()=>{window.location.href='index.html';};
-  form.append(boton);
 });

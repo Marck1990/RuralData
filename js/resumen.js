@@ -1,6 +1,6 @@
 // Resumen general de RuralData.
 
-document.addEventListener("DOMContentLoaded", () => {
+alCargarVistaPrivada(() => {
   cargarResumen();
 });
 
@@ -9,7 +9,7 @@ function cargarResumen() {
   const sanidad = obtenerSanidad();
   const contenedor = document.getElementById("resumenGeneral");
 
-  const categorias = {};
+  const categorias = Object.create(null);
 
   animales.forEach(animal => {
     categorias[animal.categoria] = (categorias[animal.categoria] || 0) + 1;
@@ -20,7 +20,7 @@ function cargarResumen() {
   for (const categoria in categorias) {
     categoriasHtml += `
       <li class="list-group-item d-flex justify-content-between">
-        <span>${categoria}</span>
+        <span>${escaparTextoMvp(categoria)}</span>
         <strong>${categorias[categoria]}</strong>
       </li>
     `;

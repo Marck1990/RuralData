@@ -1,3 +1,4 @@
+import { simularSesionVerificada } from './sesion-pruebas.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -9,16 +10,17 @@ import { crearSesionHandler } from '../server/sesion-handler.js';
 
 function entorno(modulos) {
   const storage=memoria(),sessionStorage=memoria(),elementos=new Map(),avisos=[];
-  sessionStorage.setItem('ruraldata_sesion_productor_v2',JSON.stringify({id:'productor-test',establecimientoId:'campo-test',autenticacionMvp:true}));
+
   const p=crearPersistencia({storage,establecimientoId:'integral-test'});
   const elemento=(id,value='')=>{
     const el={value,innerHTML:'',textContent:'',classList:{add(){},remove(){},toggle(){}},reset(){},focus(){},select(){},addEventListener(){},appendChild(){}};
     elementos.set(id,el);return el;
   };
-  const c=vm.createContext({window:{RuralDataMvp:{listar:e=>p.listar(e),guardar:(e,r)=>p.guardarColeccion(e,r),sincronizar:async()=>{}}},
+  const c=vm.createContext({window:{RuralDataMvp:{sanidadVerificada:true,estadoIdentificaciones:()=>({}),listar:e=>p.listar(e),guardar:(e,r)=>{if(c.window.RuralDataMvp.escritor===false)throw Error('Edición bloqueada');p.guardarColeccion(e,r);},sincronizar:async()=>{}}},
     localStorage:storage,sessionStorage,crypto:webcrypto,console,document:{addEventListener(){},getElementById:id=>elementos.get(id)||null,querySelector:()=>null,createElement:()=>({classList:{add(){},remove(){}},appendChild(){}})},
     confirm:()=>true,alert:s=>avisos.push(s),setTimeout(){},setInterval(){}});
   for(const mod of ['storage',...modulos])vm.runInContext(readFileSync(new URL('../js/'+mod+'.js',import.meta.url),'utf8'),c);
+  simularSesionVerificada(c, {id:'productor-test',establecimientoId:'campo-test',autenticacionMvp:true});
   return {c,p,storage,elemento,avisos};
 }
 const fechaHoy=()=>new Date().toLocaleDateString('en-CA');
@@ -79,7 +81,7 @@ test('texto de sanidad, reproducción y TXT no se interpreta como HTML ejecutabl
   assert.equal(JSON.parse(decodificado),"id');alert(1);//");
 });
 
-test('lote revalida tratamiento posterior, evita duplicados y conserva la lectura original',()=>{
+test('lote revalida tratamiento posterior, evita duplicados y conserva la lectura original',async()=>{
   const {c,elemento}=entorno(['lotes-embarque']);animal(c);
   elemento('nombreLoteEmbarque','Lote QA');elemento('fechaLoteEmbarque',fechaHoy());elemento('guiaLoteEmbarque','123');
   c.crearLoteEmbarque();elemento('identificadorAnimalLoteEmbarque','91000001');c.agregarAnimalAlLoteEmbarque();
@@ -88,22 +90,22 @@ test('lote revalida tratamiento posterior, evita duplicados y conserva la lectur
   tratamiento(c,'animal-a','2099-12-31');
   assert.equal(c.obtenerAnimalesDelLoteActivo()[0].estado,'no_apto');
   assert.equal(c.obtenerResumenLoteEmbarque(c.obtenerLotesEmbarque()[0].id).aptos,0);
-  let descargas=0;c.descargarArchivoTextoLoteEmbarque=()=>descargas++;c.exportarTxtLoteEmbarque();assert.equal(descargas,0);
+  let descargas=0;c.descargarArchivoTextoLoteEmbarque=()=>descargas++;await c.exportarTxtLoteEmbarque();assert.equal(descargas,0);
   assert.equal(JSON.stringify(c.obtenerAnimalesLotesEmbarque()),lectura,'Reescribió lectura histórica');
   c.cerrarLoteEmbarqueActivo();assert.equal(c.obtenerLotesEmbarque()[0].estado,'cerrado');
   animal(c,'animal-b','91000002');elemento('identificadorAnimalLoteEmbarque','91000002');c.agregarAnimalAlLoteEmbarque();assert.equal(c.obtenerAnimalesLotesEmbarque().length,1);
 });
 
-test('TXT revalida carencias al descargar sin borrar lista ni historial anterior',()=>{
+test('TXT revalida carencias al descargar sin borrar lista ni historial anterior',async()=>{
   const {c,elemento}=entorno(['txt-snig']);animal(c);animal(c,'animal-b','91000002');
   for(const caravana of ['91000001','91000002','91000002']){elemento('identificacionTxt',caravana);c.agregarAnimalAListaTxt({preventDefault(){}});}
   assert.equal(c.obtenerListaTxt().length,2);const listaAntes=JSON.stringify(c.obtenerListaTxt());
   const original=c.generarContenidoTxtPreventivo();assert.equal(original.split('\n').length,2);
   c.guardarHistorialTxtGenerado(original,'antes.txt',2);
   tratamiento(c,'animal-a','2099-12-31');const actual=c.generarContenidoTxtPreventivo();
-  assert.ok(!actual.includes('91000001') && actual.includes('91000002'));
-  const descargas=[];c.descargarContenidoTxt=(contenido,nombre)=>descargas.push({contenido,nombre});c.descargarTxtPreventivo();
-  assert.equal(descargas.length,1);assert.equal(c.obtenerHistorialTxt()[0].cantidadAnimales,1);
+  assert.equal(actual,'');
+  const descargas=[];c.descargarContenidoTxt=(contenido,nombre)=>descargas.push({contenido,nombre});await c.descargarTxtPreventivo();
+  assert.equal(descargas.length,0);assert.equal(c.obtenerHistorialTxt().length,1);
   assert.equal(c.obtenerHistorialTxt().find(h=>h.nombreArchivo==='antes.txt').contenido,original);
   assert.equal(JSON.stringify(c.obtenerListaTxt()),listaAntes);
 });
